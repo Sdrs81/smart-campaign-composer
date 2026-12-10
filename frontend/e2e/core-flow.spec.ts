@@ -45,6 +45,21 @@ test('brief → audience → streamed content → edit → approve → dashboard
     await capture(page, '03-content-ready')
   })
 
+  await test.step('save the rule again and see the content written anew', async () => {
+    const audience = page.getByRole('region', { name: 'Audience' })
+    await audience
+      .getByRole('button', { name: /^Edit condition/ })
+      .first()
+      .click()
+    await audience.getByRole('form', { name: 'Edit' }).getByRole('button', { name: 'Save' }).click()
+
+    // The saved text went with the old audience, so the content is generated again by itself.
+    await expect(page.getByText('Writing content…')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Edit & preview' })).toBeVisible()
+    await expect(page.getByLabel('SMS text')).not.toHaveValue('')
+    await capture(page, '03b-rule-saved')
+  })
+
   await test.step('edit the SMS and see it saved', async () => {
     await page.getByLabel('SMS text').fill(EDITED_SMS)
     await expect(page.getByText('Saved', { exact: true })).toBeVisible()
