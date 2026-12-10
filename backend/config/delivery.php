@@ -55,6 +55,9 @@ return [
     // Retry policy: exponential backoff with full jitter, 429 honours Retry-After.
     'retry' => [
         'max_attempts' => 5,
+        // A 429 does not use up an attempt, so this separate cap stops a provider that refuses forever
+        // from keeping a delivery open for good.
+        'max_rate_limited_answers' => 20,
         'base_delay_ms' => 200,
         'max_delay_ms' => 10000,
     ],

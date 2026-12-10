@@ -67,6 +67,24 @@ it('releases the claim and sets the next attempt when scheduling a retry', funct
         ->and($stored->attempts)->toBe(1);
 });
 
+it('keeps rate-limit answers apart from attempts when deferring', function () {
+    $delivery = sendingDelivery();
+    $delivery->forceFill(['claimed_at' => now()])->save();
+    $retryAt = now()->addSeconds(3)->startOfSecond();
+
+    $delivery->deferAfterRateLimit($retryAt, DeliveryErrorCode::ProviderBusy, 'Provider answered 429');
+    $delivery->save();
+
+    $stored = $delivery->fresh();
+
+    expect($stored->status)->toBe(DeliveryStatus::Pending)
+        ->and($stored->claimed_at)->toBeNull()
+        ->and($stored->next_attempt_at?->equalTo($retryAt))->toBeTrue()
+        ->and($stored->last_error_code)->toBe(DeliveryErrorCode::ProviderBusy)
+        ->and($stored->attempts)->toBe(0)
+        ->and($stored->rate_limited_count)->toBe(1);
+});
+
 it('lets the database fill the timestamps of a raw snapshot insert', function () {
     $campaign = Campaign::create(['brief' => 'Sepet terk']);
     $customer = Customer::factory()->create();

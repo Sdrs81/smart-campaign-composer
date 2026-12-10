@@ -34,20 +34,20 @@ class CampaignStats
     {
         $groups = Delivery::query()
             ->where('campaign_id', $campaign->id)
-            ->selectRaw('channel, status, COUNT(*) AS deliveries, SUM(attempts) AS attempts')
+            ->selectRaw('channel, status, COUNT(*) AS deliveries, SUM(attempts + rate_limited_count) AS provider_calls')
             ->groupBy('channel', 'status')
             ->toBase()
             ->get();
 
         $channels = $this->emptyChannelCounts();
-        $attempts = 0;
+        $providerCalls = 0;
         $finishedWithProviderAttempt = 0;
 
         foreach ($groups as $group) {
             $count = (int) $group->deliveries;
             $channels[$group->channel][$group->status] = $count;
             $channels[$group->channel]['total'] += $count;
-            $attempts += (int) $group->attempts;
+            $providerCalls += (int) $group->provider_calls;
 
             // The last attempt of a sent or failed delivery is not a retry; every earlier one is.
             if (in_array($group->status, [DeliveryStatus::Sent->value, DeliveryStatus::Failed->value], true)) {
@@ -60,7 +60,7 @@ class CampaignStats
             'status' => $campaign->status->value,
             'channels' => $channels,
             'send_rate_per_second' => $this->sendRate($campaign),
-            'total_retries' => $attempts - $finishedWithProviderAttempt,
+            'total_retries' => $providerCalls - $finishedWithProviderAttempt,
             'recent_errors' => $this->recentErrors($campaign),
         ];
     }

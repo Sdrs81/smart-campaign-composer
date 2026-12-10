@@ -50,7 +50,7 @@ function useProvider(array $script): ScriptedProvider
     $provider = new ScriptedProvider($script);
     app()->instance(MessageProvider::class, $provider);
     // Jitter pinned to its maximum so a delay can be compared with Retry-After.
-    app()->instance(RetryPolicy::class, new RetryPolicy(5, 200, 10000, fn (int $min, int $max): int => $max));
+    app()->instance(RetryPolicy::class, new RetryPolicy(5, 20, 200, 10000, fn (int $min, int $max): int => $max));
 
     return $provider;
 }
@@ -161,6 +161,36 @@ it('waits at least Retry-After after a 429', function (): void {
         ->and($stored->last_error_code)->toBe(DeliveryErrorCode::ProviderBusy)
         ->and($stored->next_attempt_at->getTimestamp() - now()->getTimestamp())->toBeGreaterThanOrEqual(2);
     $job->assertReleased(delay: 3);
+});
+
+it('does not use up an attempt on a 429', function (): void {
+    useProvider([SendResult::rateLimited(1, 'Provider answered 429')]);
+    $delivery = pendingDelivery();
+    // One more counted attempt would exhaust the retry policy.
+    $delivery->forceFill(['attempts' => 4])->save();
+
+    runJob($delivery);
+
+    $stored = $delivery->fresh();
+    expect($stored->status)->toBe(DeliveryStatus::Pending)
+        ->and($stored->attempts)->toBe(4)
+        ->and($stored->rate_limited_count)->toBe(1);
+});
+
+it('fails the delivery once the provider has refused it too many times in a row', function (): void {
+    useProvider([SendResult::rateLimited(1, 'Provider answered 429')]);
+    $delivery = pendingDelivery();
+    $delivery->forceFill(['rate_limited_count' => 19])->save();
+
+    $job = runJob($delivery);
+
+    $stored = $delivery->fresh();
+    expect($stored->status)->toBe(DeliveryStatus::Failed)
+        ->and($stored->attempts)->toBe(0)
+        ->and($stored->rate_limited_count)->toBe(20)
+        ->and($stored->last_error)->toContain('20 rate-limit answers')
+        ->and($stored->last_error_code)->toBe(DeliveryErrorCode::RetriesExhausted);
+    $job->assertNotReleased();
 });
 
 it('fails the delivery once the retry policy gives up', function (): void {

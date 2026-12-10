@@ -18,7 +18,9 @@ function deliveryMethodStarts(): array
     return [
         'markSent' => [DeliveryStatus::Sending],
         'markFailed' => [DeliveryStatus::Sending],
+        'markFailedByRateLimit' => [DeliveryStatus::Sending],
         'scheduleRetry' => [DeliveryStatus::Sending],
+        'deferAfterRateLimit' => [DeliveryStatus::Sending],
         'skip' => [DeliveryStatus::Pending, DeliveryStatus::Sending],
     ];
 }
@@ -28,7 +30,9 @@ function callDeliveryMethod(Delivery $delivery, string $method): void
     match ($method) {
         'markSent' => $delivery->markSent('msg-1'),
         'markFailed' => $delivery->markFailed(DeliveryErrorCode::Internal, 'boom'),
+        'markFailedByRateLimit' => $delivery->markFailedByRateLimit(DeliveryErrorCode::RetriesExhausted, 'slow down'),
         'scheduleRetry' => $delivery->scheduleRetry(CarbonImmutable::now()->addSecond(), DeliveryErrorCode::ProviderUnreachable, 'timeout'),
+        'deferAfterRateLimit' => $delivery->deferAfterRateLimit(CarbonImmutable::now()->addSecond(), DeliveryErrorCode::ProviderBusy, 'slow down'),
         'skip' => $delivery->skip(DeliveryErrorCode::ConsentWithdrawn, 'opted out'),
     };
 }
@@ -104,6 +108,17 @@ it('marks a failure with its error and counts the attempt', function () {
         ->and($delivery->last_error)->toBe('provider rejected the number')
         ->and($delivery->last_error_code)->toBe(DeliveryErrorCode::ProviderRejected)
         ->and($delivery->attempts)->toBe(1);
+});
+
+it('fails by rate limit counting the refusal and not an attempt', function () {
+    $delivery = (new Delivery)->forceFill(['status' => DeliveryStatus::Sending]);
+
+    $delivery->markFailedByRateLimit(DeliveryErrorCode::RetriesExhausted, 'gave up after 20 rate-limit answers');
+
+    expect($delivery->status)->toBe(DeliveryStatus::Failed)
+        ->and($delivery->last_error_code)->toBe(DeliveryErrorCode::RetriesExhausted)
+        ->and($delivery->attempts)->toBe(0)
+        ->and($delivery->rate_limited_count)->toBe(1);
 });
 
 it('skips without counting an attempt', function () {

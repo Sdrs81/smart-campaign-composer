@@ -282,18 +282,34 @@ class SendDeliveryJob implements ShouldQueue
             return;
         }
 
-        // attempts counts the finished ones, so this failed attempt is one more.
-        $decision = $retryPolicy->decide($result, $delivery->attempts + 1);
+        // A 429 is a refusal, not an attempt: it is counted in rate_limited_count and leaves attempts alone.
+        $refused = $result->outcome === SendOutcome::RateLimited;
+        $decision = $retryPolicy->decide(
+            $result,
+            finishedAttempts: $delivery->attempts + ($refused ? 0 : 1),
+            rateLimitedAnswers: $delivery->rate_limited_count + ($refused ? 1 : 0),
+        );
 
         if (! $decision->shouldRetry()) {
-            $delivery->markFailed($decision->errorCode ?? DeliveryErrorCode::Internal, (string) $decision->reason);
+            $errorCode = $decision->errorCode ?? DeliveryErrorCode::Internal;
+            if ($refused) {
+                $delivery->markFailedByRateLimit($errorCode, (string) $decision->reason);
+            } else {
+                $delivery->markFailed($errorCode, (string) $decision->reason);
+            }
             $this->saveAndLog($delivery);
 
             return;
         }
 
         $delay = (int) $decision->delayMilliseconds;
-        $delivery->scheduleRetry(now()->addMilliseconds($delay), $result->errorCode ?? DeliveryErrorCode::Internal, (string) $result->reason);
+        $retryAt = now()->addMilliseconds($delay);
+        $retryErrorCode = $result->errorCode ?? DeliveryErrorCode::Internal;
+        if ($refused) {
+            $delivery->deferAfterRateLimit($retryAt, $retryErrorCode, (string) $result->reason);
+        } else {
+            $delivery->scheduleRetry($retryAt, $retryErrorCode, (string) $result->reason);
+        }
         $this->saveAndLog($delivery);
 
         $this->release((int) ceil($delay / self::MILLISECONDS_PER_SECOND));
