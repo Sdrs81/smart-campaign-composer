@@ -52,6 +52,20 @@ final class BriefReader
         'altin' => 'gold', 'gold' => 'gold', 'platin' => 'platinum', 'platinum' => 'platinum',
     ];
 
+    private const LANGUAGE_WORDS = ['ingilizce' => 'en', 'turkce' => 'tr'];
+
+    // How many words around a language name may carry the "this is the customer's language" hint.
+    private const LANGUAGE_CONTEXT_REACH = 2;
+
+    private const LANGUAGE_CONTEXT_PATTERN = '/^(dil|dili|dilli|dilinde|konusan\w*|konusur\w*)$/';
+
+    // Folded phrase => how the criterion is listed. The customer data has no such field.
+    private const UNSUPPORTED_CRITERIA = [
+        'iphone' => 'iPhone kullananlar',
+        'hamile' => 'Hamile olanlar',
+        'dogum gun' => 'Doğum günü olanlar',
+    ];
+
     private const CATEGORY_SYNONYMS = ['teknoloji' => 'elektronik', 'giyim' => 'moda'];
 
     // A category name this short would match inside unrelated words ("evde"), so it must be the whole word.
@@ -82,20 +96,40 @@ final class BriefReader
             $this->tier($words),
             $this->category($words),
             $this->platform($words),
+            $this->language($words),
         ]));
     }
 
     /**
-     * The details a message should repeat, so SMS and email carry the same facts: the discount, a
-     * single city and the categories the brief names.
+     * Criteria the audience cannot be filtered by, in the words the marketer would read in the yellow box.
+     * A short fixed list: a phrase outside it is simply not reported.
      *
+     * @return list<string>
+     */
+    public function unsupported(string $brief): array
+    {
+        $folded = self::fold($brief);
+
+        return array_values(array_filter(
+            self::UNSUPPORTED_CRITERIA,
+            fn (string $needle): bool => str_contains($folded, $needle),
+            ARRAY_FILTER_USE_KEY,
+        ));
+    }
+
+    /**
+     * The details a message should repeat, so SMS and email carry the same facts: the discount from the
+     * brief, a single city and the categories. The city and categories come from the audience rule when one
+     * is given (the marketer may have edited it), otherwise from what the brief states.
+     *
+     * @param  list<Condition>|null  $audienceConditions  the conditions of the stored rule
      * @return array{discount: int|null, city: string|null, categories: list<string>}
      */
-    public function facts(string $brief): array
+    public function facts(string $brief, ?array $audienceConditions = null): array
     {
         $city = null;
         $categories = [];
-        foreach ($this->read($brief) as $condition) {
+        foreach ($audienceConditions ?? $this->read($brief) as $condition) {
             if ($condition['field'] === 'city' && $condition['operator'] === 'eq') {
                 $city = (string) $condition['value'];
             }
@@ -312,6 +346,31 @@ final class BriefReader
         ));
 
         return $this->oneOrMany('platform', array_values(array_filter($found, fn (string $platform): bool => $platform !== 'web')));
+    }
+
+    /**
+     * A language name alone ("İngilizce") can describe a message, so it counts only next to a word that
+     * says it is the customer's language ("dili İngilizce olan", "Türkçe konuşan").
+     *
+     * @param  list<string>  $words
+     * @return Condition|null
+     */
+    private function language(array $words): ?array
+    {
+        $found = [];
+        foreach ($words as $index => $word) {
+            $language = self::LANGUAGE_WORDS[preg_replace('/(ce)(yi|de|den)?$/', '$1', $word)] ?? null;
+            if ($language === null) {
+                continue;
+            }
+            $neighbours = array_slice($words, max(0, $index - self::LANGUAGE_CONTEXT_REACH), 2 * self::LANGUAGE_CONTEXT_REACH + 1);
+            if (array_filter($neighbours, fn (string $near): bool => preg_match(self::LANGUAGE_CONTEXT_PATTERN, $near) === 1) !== []) {
+                $found[$language] = true;
+            }
+        }
+
+        // Both languages in one brief means everyone, so no filter.
+        return count($found) === 1 ? ['field' => 'language', 'operator' => 'eq', 'value' => array_key_first($found)] : null;
     }
 
     /**

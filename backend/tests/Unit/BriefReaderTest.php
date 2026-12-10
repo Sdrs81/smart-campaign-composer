@@ -53,6 +53,12 @@ it('reads the filters a brief states', function (string $brief, array $expected)
     'two tiers, Turkish names' => ['altın ve gümüş seviye üyeler', [condition('loyalty_tier', 'in', ['silver', 'gold'])]],
     'category and a synonym' => ['teknoloji ve moda sevenler', [condition('favorite_category', 'in', ['elektronik', 'moda'])]],
     'platform' => ['android kullanıcıları', [condition('platform', 'eq', 'android')]],
+    'language after "dili"' => ['dili İngilizce olan müşteriler', [condition('language', 'eq', 'en')]],
+    'language before "konuşan"' => ['Türkçe konuşan müşterilere duyuru', [condition('language', 'eq', 'tr')]],
+    'platform and language together' => [
+        'Android kullanan ve dili İngilizce olan müşteriler',
+        [condition('platform', 'eq', 'android'), condition('language', 'eq', 'en')],
+    ],
 ]);
 
 it('leaves a filter out when the phrase is not clear', function (string $brief): void {
@@ -66,6 +72,8 @@ it('leaves a filter out when the phrase is not clear', function (string $brief):
     'a month-like word is not a unit' => ['3 ayakkabı çifti alana hediye'],
     'an impossible age' => ['300 yaş üstü'],
     'iPhone is not a platform filter' => ['iPhone kullananlar'],
+    'a language name that only describes the message' => ['İngilizce mesaj göndermek istiyorum'],
+    'both languages mean everyone' => ['Türkçe ve İngilizce konuşan müşteriler'],
     'a city that is not in the list' => ['Trabzon\'daki müşteriler'],
     'empty' => [''],
 ]);
@@ -82,6 +90,26 @@ it('reads the facts a message should repeat', function (string $brief, ?int $dis
     '"yüzde" with no number' => ['yüzde yüz memnuniyet', null, null, []],
     'a discount over 99' => ['%150 indirim', null, null, []],
 ]);
+
+it('names the criteria the customer data cannot filter by', function (string $brief, array $expected): void {
+    expect((new BriefReader(briefRegistry()))->unsupported($brief))->toBe($expected);
+})->with([
+    'a device brand' => ['iPhone kullananlar', ['iPhone kullananlar']],
+    'pregnancy' => ['hamile olanlara indirim', ['Hamile olanlar']],
+    'a birthday, with a suffix' => ['doğum günü olan müşteriler', ['Doğum günü olanlar']],
+    'two at once' => ['iPhone kullanan hamile müşteriler', ['iPhone kullananlar', 'Hamile olanlar']],
+    'nothing of the kind' => ['kadın müşterilere özel kampanya', []],
+]);
+
+it('takes the city and categories from the audience conditions when they are given', function (): void {
+    $reader = new BriefReader(briefRegistry());
+    $edited = [condition('city', 'eq', 'Ankara'), condition('favorite_category', 'in', ['moda', 'spor'])];
+
+    expect($reader->facts('İstanbul için elektronik %20 indirim', $edited))
+        ->toBe(['discount' => 20, 'city' => 'Ankara', 'categories' => ['moda', 'spor']])
+        ->and($reader->facts('İstanbul için %20 indirim', [condition('gender', 'eq', 'male')]))
+        ->toBe(['discount' => 20, 'city' => null, 'categories' => []]);
+});
 
 it('describes stored values by their Turkish names', function (): void {
     expect((new BriefReader(briefRegistry()))->describe([condition('gender', 'eq', 'female'), condition('loyalty_tier', 'in', ['gold', 'platinum'])]))

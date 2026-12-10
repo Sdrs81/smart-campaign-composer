@@ -179,6 +179,26 @@ it('writes no fixed city name and no other city than the brief names', function 
     }
 });
 
+it('writes the city of the stored rule, not the one in the brief, once the rule was edited', function (): void {
+    $scenarios = new DevScenarios(new BriefReader(devRegistry()));
+    $brief = "İstanbul'daki müşteriler için %20 indirim";
+    $rule = json_encode(
+        ['rule' => ['version' => 1, 'conditions' => [['field' => 'city', 'operator' => 'eq', 'value' => 'Ankara']]], 'not_expressed' => []],
+        JSON_UNESCAPED_UNICODE,
+    );
+    $request = new LlmRequest(
+        'system',
+        [['role' => 'user', 'content' => "<brief>{$brief}</brief>\n\n<tone>samimi</tone>\n\n<audience>\n- 3 different customers in total\n- how the audience was chosen: {$rule}\n</audience>"]],
+        1024,
+        null,
+        'content',
+    );
+
+    $text = $scenarios->respond($request)->text;
+
+    expect($text)->toContain('Ankara')->not->toContain('İstanbul')->toContain('%20 indirim');
+});
+
 it('ships messages that fit the limits even for very long customer values and the longest facts in the brief', function (): void {
     $validator = new ContentValidator(new PersonalizationRenderer, 160, 80, 2000);
     $longest = ['first_name' => 30, 'last_name' => 30, 'city' => 30];
@@ -209,7 +229,7 @@ it('answers a segment request with the scenario rule as JSON', function (): void
         ->and($response->usage->outputTokens)->toBeGreaterThan(0);
 });
 
-it('lays the filters the brief states over the scenario rule', function (): void {
+it('builds the rule from the filters the brief states and nothing the scenario adds', function (): void {
     $scenarios = new DevScenarios(new BriefReader(devRegistry()));
     $segment = fn (string $brief): array => json_decode($scenarios->respond(devRequest('segment', $brief))->text, true, flags: JSON_THROW_ON_ERROR);
 
@@ -222,17 +242,39 @@ it('lays the filters the brief states over the scenario rule', function (): void
         ['field' => 'last_purchase_at', 'operator' => 'not_within_last_days', 'value' => 7],
     ])->and($caseBrief['explanation'])->toContain('Şehir: İstanbul');
 
-    // The brief wins on a field the scenario also sets (here 90 days becomes 30), the rest of the scenario stays.
+    // The scenario's own 90 days is replaced by the brief's 30, and nothing else of the scenario is added.
     $inactive = $segment('30 gündür giriş yapmayan Ankara müşterileri');
     expect($inactive['rule']['conditions'])->toBe([
-        ['field' => 'last_login_at', 'operator' => 'not_within_last_days', 'value' => 30],
         ['field' => 'city', 'operator' => 'eq', 'value' => 'Ankara'],
+        ['field' => 'last_login_at', 'operator' => 'not_within_last_days', 'value' => 30],
     ]);
+
+    // "elektronik" picks the category scenario, whose own rule has a login condition the brief never states.
+    $category = $segment('istanbul erkek elektronik');
+    expect(array_column($category['rule']['conditions'], 'field'))->toEqualCanonicalizing(['city', 'gender', 'favorite_category']);
 
     // The worked example keeps its old rule exactly, and a brief with no filters keeps the scenario's answer.
     $withoutReader = json_decode((new DevScenarios)->respond(devRequest('segment', DEV_CART_BRIEF))->text, true, flags: JSON_THROW_ON_ERROR);
     expect($segment(DEV_CART_BRIEF)['rule'])->toBe($withoutReader['rule'])
         ->and($segment('Yaz duyurusu hazırla')['rule']['conditions'][0]['field'])->toBe('registered_at');
+});
+
+it('lists the criteria it cannot filter by next to the rule', function (): void {
+    $scenarios = new DevScenarios(new BriefReader(devRegistry()));
+    $answer = json_decode($scenarios->respond(devRequest('segment', 'Kadın müşterilerimize, hamile olanlara özel kampanya'))->text, true, flags: JSON_THROW_ON_ERROR);
+    $plain = json_decode($scenarios->respond(devRequest('segment', 'Kadın müşterilerimize özel kampanya'))->text, true, flags: JSON_THROW_ON_ERROR);
+
+    expect($answer['unsupported_criteria'])->toBe(['Hamile olanlar'])
+        ->and($answer['rule']['conditions'])->toBe([['field' => 'gender', 'operator' => 'eq', 'value' => 'female']])
+        ->and($plain['unsupported_criteria'])->toBe([]);
+});
+
+it('gives no rule to a brief that only states criteria it cannot filter by', function (): void {
+    $scenarios = new DevScenarios(new BriefReader(devRegistry()));
+    $answer = json_decode($scenarios->respond(devRequest('segment', 'iPhone kullananlar'))->text, true, flags: JSON_THROW_ON_ERROR);
+
+    expect($answer['rule']['conditions'])->toBe([])
+        ->and($answer['unsupported_criteria'])->toBe(['iPhone kullananlar']);
 });
 
 /** A run counter like the cache one in the app, but in memory. */
