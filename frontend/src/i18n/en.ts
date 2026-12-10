@@ -86,6 +86,9 @@ export const en = {
     title: 'Campaign #{id}',
     loading: 'Loading…',
     notExpressible: 'Not expressible: {criterion}',
+    nothingExpressible:
+      'None of the criteria in the brief could be turned into an audience condition.',
+    tryAgain: 'Edit the brief and try the extraction again.',
     unreachable: 'The service is unreachable right now. Use the button above to try again.',
     approvedLocked: 'This campaign is approved; its audience can no longer be changed.',
     viewDashboard: 'View delivery dashboard',

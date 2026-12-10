@@ -85,6 +85,8 @@ export const tr: typeof en = {
     title: 'Kampanya #{id}',
     loading: 'Yükleniyor…',
     notExpressible: 'İfade edilemedi: {criterion}',
+    nothingExpressible: 'Brief’teki ölçütlerin hiçbiri bir kitle koşuluna çevrilemedi.',
+    tryAgain: 'Brief’i düzenleyip çıkarımı tekrar deneyin.',
     unreachable: 'Servise şu an ulaşılamıyor. Tekrar denemek için yukarıdaki düğmeyi kullanın.',
     approvedLocked: 'Bu kampanya onaylandı; kitlesi artık değiştirilemez.',
     viewDashboard: 'Gönderim panosunu görüntüle',

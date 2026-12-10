@@ -160,16 +160,18 @@ export const useCampaignStore = defineStore('campaign', () => {
 
   /**
    * Runs the audience extraction for the held campaign, from `brief` when it was edited. A failure is kept in
-   * `composeError`, the campaign stays.
+   * `composeError`, the campaign stays. An earlier error stays until the answer comes, so what the page hid
+   * because of it does not flash back while the new request is out.
    */
   async function extractAudience(brief?: string): Promise<void> {
     const campaign = current.value
     if (!campaign) return
     composing.value = true
-    composeError.value = null
     autoGenerateFor.value = null
     try {
-      adoptAudience(await api.defineAudience(campaign.id, brief))
+      const defined = await api.defineAudience(campaign.id, brief)
+      composeError.value = null
+      adoptAudience(defined)
     } catch (failure) {
       composeError.value = toApiError(failure)
     } finally {

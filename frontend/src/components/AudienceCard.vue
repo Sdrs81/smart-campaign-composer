@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import type { ApiError } from '../api/errors'
@@ -37,6 +37,17 @@ const unsupported = computed(() => props.campaign.unsupported_criteria ?? [])
 const editing = ref<number | null>(null)
 const removing = ref<number | null>(null)
 const canRemove = computed(() => conditions.value.length > 1)
+
+// Both are positions in the list, so a rule that was replaced (saved, or extracted again) must not
+// leave them pointing at whatever condition now sits there. The campaign is also read again when the
+// text has been written; that brings the same rule as a new object and must not close an open form.
+watch(
+  () => JSON.stringify(conditions.value),
+  () => {
+    editing.value = null
+    removing.value = null
+  },
+)
 
 function startEditing(index: number): void {
   emit('dismissError')

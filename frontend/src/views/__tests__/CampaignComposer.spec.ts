@@ -7,6 +7,7 @@ import { api, ApiError } from '../../api/client'
 import type { Campaign, ContentRules } from '../../api/types'
 import { routes } from '../../router'
 import { field, operator, segment } from '../../segment/__tests__/fixtures'
+import { useCampaignStore } from '../../stores/campaign'
 import CampaignComposer from '../CampaignComposer.vue'
 
 const BRIEF = 'Sepeti terk eden altın seviye müşterilere indirim gönder'
@@ -71,12 +72,13 @@ async function mountComposer(path: string, rules: Partial<ContentRules> = {}) {
   const router = createRouter({ history: createMemoryHistory(), routes })
   await router.push(path)
   await router.isReady()
+  const pinia = createPinia()
   const wrapper = mount(CampaignComposer, {
     props: { id: path === '/campaigns/new' ? undefined : 5 },
-    global: { plugins: [createPinia(), router] },
+    global: { plugins: [pinia, router] },
   })
   await flushPromises()
-  return { wrapper, router }
+  return { wrapper, router, pinia }
 }
 
 async function submitBrief(wrapper: Awaited<ReturnType<typeof mountComposer>>['wrapper']) {
@@ -259,6 +261,95 @@ describe('CampaignComposer', () => {
     expect(wrapper.text()).not.toContain('Add condition')
   })
 
+  it('explains a brief with nothing expressible in the interface language, asks to try again and shows nothing built on the earlier brief', async () => {
+    vi.spyOn(api, 'getCampaign').mockResolvedValue(EXTRACTED)
+    vi.spyOn(api, 'streamContent').mockReturnValue(new Promise(() => undefined))
+    vi.spyOn(api, 'defineAudience')
+      .mockRejectedValueOnce(
+        new ApiError(
+          422,
+          'segment_extraction_failed',
+          'Nothing in the brief could be expressed as a segment condition.',
+          {
+            errors: ['conditions: no condition could be built from the brief.'],
+            unsupported_criteria: ['iPhone kullananlar'],
+            nothing_expressible: true,
+          },
+        ),
+      )
+      .mockResolvedValueOnce(EXTRACTED)
+    const { wrapper } = await mountComposer('/campaigns/5')
+    expect(wrapper.find('#audience-heading').exists()).toBe(true)
+
+    await wrapper.find('textarea').setValue('iPhone kullananlar')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    const alert = wrapper.find('[role="alert"]')
+    expect(alert.text()).toContain('None of the criteria in the brief')
+    expect(alert.text()).toContain('Not expressible: iPhone kullananlar')
+    expect(alert.text()).toContain('try the extraction again')
+    expect(alert.text()).not.toContain('Nothing in the brief could be expressed')
+    expect(alert.text()).not.toContain('no condition could be built')
+    expect(wrapper.find('#audience-heading').exists()).toBe(false)
+    expect(wrapper.find('button[aria-label^="Edit condition"]').exists()).toBe(false)
+
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.find('#audience-heading').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('try the extraction again')
+  })
+
+  it('keeps what a refused extraction hid out of sight while the extraction is tried again', async () => {
+    vi.spyOn(api, 'getCampaign').mockResolvedValue(EXTRACTED)
+    vi.spyOn(api, 'streamContent').mockReturnValue(new Promise(() => undefined))
+    let answer: (defined: typeof EXTRACTED) => void = () => undefined
+    vi.spyOn(api, 'defineAudience')
+      .mockRejectedValueOnce(
+        new ApiError(422, 'segment_extraction_failed', 'Nothing in the brief.', {
+          unsupported_criteria: ['iPhone kullananlar'],
+          nothing_expressible: true,
+        }),
+      )
+      .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    const { wrapper } = await mountComposer('/campaigns/5')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('#audience-heading').exists()).toBe(false)
+
+    // The second request is out and unanswered: the earlier audience must not show up in between.
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.find('#audience-heading').exists()).toBe(false)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+
+    answer(EXTRACTED)
+    await flushPromises()
+
+    expect(wrapper.find('#audience-heading').exists()).toBe(true)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('keeps the server wording for an extraction that failed for another reason and asks to try again too', async () => {
+    vi.spyOn(api, 'createCampaign').mockResolvedValue(campaign())
+    vi.spyOn(api, 'defineAudience').mockRejectedValue(
+      new ApiError(422, 'segment_extraction_failed', 'The model answered with an invalid rule.', {
+        errors: ['conditions[0].value: must be a list.'],
+        nothing_expressible: false,
+      }),
+    )
+    const { wrapper } = await mountComposer('/campaigns/new')
+
+    await submitBrief(wrapper)
+
+    const alert = wrapper.find('[role="alert"]')
+    expect(alert.text()).toContain('The model answered with an invalid rule.')
+    expect(alert.text()).toContain('conditions[0].value: must be a list.')
+    expect(alert.text()).toContain('try the extraction again')
+  })
+
   describe('editing the rule', () => {
     const buttonNamed = (
       wrapper: Awaited<ReturnType<typeof mountComposer>>['wrapper'],
@@ -376,6 +467,61 @@ describe('CampaignComposer', () => {
 
       // The save failed on condition 10, so the open editor of condition 1 shows nothing of it.
       expect(wrapper.find('form[aria-label="Edit"] [role="alert"]').exists()).toBe(false)
+    })
+
+    it('keeps an open editor when the campaign is read again with the same rule', async () => {
+      const { wrapper, pinia } = await openEditable()
+      await buttonNamed(wrapper, 'Edit condition: Sadakat seviyesi: gold, platinum')!.trigger(
+        'click',
+      )
+      expect(wrapper.find('form[aria-label="Edit"]').exists()).toBe(true)
+
+      // What happens when the text has been written: the same campaign, as a new object.
+      vi.spyOn(api, 'getCampaign').mockResolvedValue(structuredClone(EXTRACTED))
+      await useCampaignStore(pinia).reloadCurrent()
+      await flushPromises()
+
+      expect(wrapper.find('form[aria-label="Edit"]').exists()).toBe(true)
+    })
+
+    describe('when the audience is extracted again', () => {
+      async function extractAgain() {
+        const other = EXTRACTED.segment_rule!.conditions[1]!
+        vi.spyOn(api, 'defineAudience').mockResolvedValue({
+          ...EXTRACTED,
+          segment_rule: { version: 1, conditions: [other, other] },
+        })
+        const { wrapper } = await openEditable()
+        const submitBrief = async () => {
+          await wrapper.find('form').trigger('submit')
+          await flushPromises()
+        }
+        return { wrapper, submitBrief }
+      }
+
+      it('drops an open removal question', async () => {
+        const { wrapper, submitBrief } = await extractAgain()
+
+        await buttonNamed(wrapper, 'Remove condition: Sadakat seviyesi: gold, platinum')!.trigger(
+          'click',
+        )
+        expect(wrapper.text()).toContain('Remove this condition?')
+        await submitBrief()
+
+        expect(wrapper.text()).not.toContain('Remove this condition?')
+      })
+
+      it('drops an open editor', async () => {
+        const { wrapper, submitBrief } = await extractAgain()
+
+        await buttonNamed(wrapper, 'Edit condition: Sadakat seviyesi: gold, platinum')!.trigger(
+          'click',
+        )
+        expect(wrapper.find('form[aria-label="Edit"]').exists()).toBe(true)
+        await submitBrief()
+
+        expect(wrapper.find('form[aria-label="Edit"]').exists()).toBe(false)
+      })
     })
 
     it('names the condition a failed removal is about when no editor is open', async () => {
