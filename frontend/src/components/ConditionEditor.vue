@@ -69,18 +69,25 @@ function save(): void {
 }
 
 const inputClass =
-  'rounded border border-slate-300 bg-white px-2 py-1 text-sm focus:outline-2 focus:outline-indigo-600'
+  'w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-sm focus:outline-2 focus:outline-indigo-600'
+const labelClass = 'text-sm font-medium text-slate-700'
 </script>
 
 <template>
   <form
-    class="space-y-3 rounded border border-indigo-200 bg-indigo-50/40 p-3"
+    class="space-y-4 rounded-lg border border-indigo-200 bg-white p-4 shadow-sm"
     :aria-label="isNew ? t('rule.add') : t('rule.edit')"
     @submit.prevent="save"
   >
-    <div v-if="isNew" class="flex flex-wrap gap-3">
+    <h4 v-if="isNew" class="text-sm font-semibold text-slate-900">{{ t('rule.add') }}</h4>
+    <p v-else class="text-sm font-semibold text-slate-900">
+      {{ field?.label ?? fieldName }}
+      <span class="font-normal text-slate-600">{{ operator?.label ?? operatorName }}</span>
+    </p>
+
+    <div v-if="isNew" class="grid gap-3 sm:grid-cols-2">
       <div class="flex flex-col gap-1">
-        <label :for="`${id}-field`" class="text-sm font-medium">{{ t('rule.field') }}</label>
+        <label :for="`${id}-field`" :class="labelClass">{{ t('rule.field') }}</label>
         <select :id="`${id}-field`" v-model="fieldName" :class="inputClass">
           <option v-for="option in segment.fields" :key="option.name" :value="option.name">
             {{ option.label }}
@@ -88,7 +95,7 @@ const inputClass =
         </select>
       </div>
       <div class="flex flex-col gap-1">
-        <label :for="`${id}-operator`" class="text-sm font-medium">{{ t('rule.operator') }}</label>
+        <label :for="`${id}-operator`" :class="labelClass">{{ t('rule.operator') }}</label>
         <select :id="`${id}-operator`" v-model="operatorName" :class="inputClass">
           <option v-for="option in operators" :key="option.name" :value="option.name">
             {{ option.label }}
@@ -96,16 +103,12 @@ const inputClass =
         </select>
       </div>
     </div>
-    <p v-else class="text-sm font-medium">
-      {{ field?.label ?? fieldName }}
-      <span class="font-normal text-slate-600">{{ operator?.label ?? operatorName }}</span>
-    </p>
 
     <p v-if="shape === 'none'" class="text-sm text-slate-600">{{ t('rule.noValue') }}</p>
 
-    <div v-if="slots.length > 0" class="flex flex-wrap gap-3">
+    <div v-if="slots.length > 0" class="grid gap-3 sm:grid-cols-2">
       <div v-for="slot in slots" :key="slot.key" class="flex flex-col gap-1">
-        <label :for="`${id}-${slot.key}`" class="text-sm font-medium">{{ slot.label }}</label>
+        <label :for="`${id}-${slot.key}`" :class="labelClass">{{ slot.label }}</label>
         <select
           v-if="fieldType === 'enum'"
           :id="`${id}-${slot.key}`"
@@ -136,10 +139,12 @@ const inputClass =
     </div>
 
     <fieldset v-if="shape === 'list'" class="space-y-1">
-      <legend class="text-sm font-medium">
+      <legend :class="labelClass">
         {{ t('rule.values', { max: segment.limits.max_in_values }) }}
       </legend>
-      <div class="flex max-h-40 flex-wrap gap-x-4 gap-y-1 overflow-y-auto">
+      <div
+        class="flex max-h-40 flex-wrap gap-x-4 gap-y-1 overflow-y-auto rounded border border-slate-200 bg-slate-50 p-2"
+      >
         <label
           v-for="value in field?.values ?? []"
           :key="value"
@@ -152,15 +157,15 @@ const inputClass =
     </fieldset>
 
     <div v-if="shape === 'days'" class="flex flex-col gap-1">
-      <label :for="`${id}-days`" class="text-sm font-medium">{{ t('rule.days') }}</label>
+      <label :for="`${id}-days`" :class="labelClass">{{ t('rule.days') }}</label>
       <input
         :id="`${id}-days`"
         v-model="draft.days"
         type="number"
         :min="segment.limits.min_relative_days"
         :max="segment.limits.max_relative_days"
-        class="w-28"
         :class="inputClass"
+        class="sm:max-w-40"
       />
       <p class="text-xs text-slate-600">
         {{
@@ -176,21 +181,21 @@ const inputClass =
       <li v-for="message in errors" :key="message">{{ message }}</li>
     </ul>
 
-    <div class="flex gap-2">
-      <button
-        type="submit"
-        class="rounded bg-indigo-600 px-3 py-1 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50 focus:outline-2 focus:outline-offset-2 focus:outline-indigo-600"
-        :disabled="busy || operator === undefined"
-      >
-        {{ busy ? t('rule.saving') : t('rule.save') }}
-      </button>
+    <div class="flex justify-end gap-2 border-t border-slate-200 pt-3">
       <button
         type="button"
-        class="rounded border border-slate-300 px-3 py-1 text-sm hover:bg-slate-50 focus:outline-2 focus:outline-offset-2 focus:outline-indigo-600"
+        class="rounded border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50 disabled:opacity-50 focus:outline-2 focus:outline-offset-2 focus:outline-indigo-600"
         :disabled="busy"
         @click="emit('cancel')"
       >
         {{ t('rule.cancel') }}
+      </button>
+      <button
+        type="submit"
+        class="rounded bg-indigo-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50 focus:outline-2 focus:outline-offset-2 focus:outline-indigo-600"
+        :disabled="busy || operator === undefined"
+      >
+        {{ busy ? t('rule.saving') : t('rule.save') }}
       </button>
     </div>
   </form>
