@@ -355,6 +355,29 @@ describe('CampaignComposer', () => {
       })
     })
 
+    it('shows a problem of the eleventh condition only beside the eleventh', async () => {
+      const condition = EXTRACTED.segment_rule!.conditions[1]!
+      vi.spyOn(api, 'getCampaign').mockResolvedValue({
+        ...EXTRACTED,
+        segment_rule: { version: 1, conditions: Array.from({ length: 11 }, () => condition) },
+      })
+      vi.spyOn(api, 'updateAudienceRule').mockRejectedValue(
+        new ApiError(422, 'validation_failed', 'The given data was invalid.', {
+          errors: { 'conditions[10].value': ['must be a whole number of days.'] },
+        }),
+      )
+      vi.spyOn(api, 'streamContent').mockReturnValue(new Promise(() => undefined))
+      const { wrapper } = await mountComposer('/campaigns/5')
+
+      const edits = wrapper.findAll('button[aria-label^="Edit condition"]')
+      await edits[1]!.trigger('click')
+      await wrapper.find('form[aria-label="Edit"]').trigger('submit')
+      await flushPromises()
+
+      // The save failed on condition 10, so the open editor of condition 1 shows nothing of it.
+      expect(wrapper.find('form[aria-label="Edit"] [role="alert"]').exists()).toBe(false)
+    })
+
     it('shows the server problem beside the condition and keeps the editor open', async () => {
       vi.spyOn(api, 'updateAudienceRule').mockRejectedValue(
         new ApiError(422, 'validation_failed', 'The given data was invalid.', {

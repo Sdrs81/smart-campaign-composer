@@ -178,4 +178,78 @@ describe('campaign store', () => {
       expect(store.autoGenerateFor).toBeNull()
     })
   })
+
+  describe('saving the rule', () => {
+    const CONDITIONS = [{ field: 'gender', operator: 'eq', value: 'male' }]
+    const withRule = (id: number): Campaign => ({
+      ...campaign(id),
+      status: 'audience_ready',
+      segment_rule: { version: 1, conditions: CONDITIONS },
+    })
+
+    it('takes the saved campaign and marks it for new content', async () => {
+      vi.spyOn(api, 'getCampaign').mockResolvedValue(withRule(6))
+      const update = vi.spyOn(api, 'updateAudienceRule').mockResolvedValue(withRule(6))
+      const store = useCampaignStore()
+      await store.loadCurrent(6)
+
+      expect(await store.saveRule(CONDITIONS)).toBe(true)
+
+      expect(update).toHaveBeenCalledExactlyOnceWith(6, { version: 1, conditions: CONDITIONS })
+      expect(store.autoGenerateFor).toBe(6)
+    })
+
+    it('keeps the server problem for the editor and marks nothing when the rule is refused', async () => {
+      vi.spyOn(api, 'getCampaign').mockResolvedValue(withRule(6))
+      vi.spyOn(api, 'updateAudienceRule').mockRejectedValue(
+        new ApiError(422, 'validation_failed', 'Invalid.'),
+      )
+      const store = useCampaignStore()
+      await store.loadCurrent(6)
+
+      expect(await store.saveRule(CONDITIONS)).toBe(false)
+
+      expect(store.ruleError?.status).toBe(422)
+      expect(store.autoGenerateFor).toBeNull()
+    })
+
+    it('does not show the refusal of an earlier campaign on the one opened since', async () => {
+      vi.spyOn(api, 'getCampaign')
+        .mockResolvedValueOnce(withRule(6))
+        .mockResolvedValueOnce(withRule(9))
+      let refuse: (failure: ApiError) => void = () => undefined
+      vi.spyOn(api, 'updateAudienceRule').mockReturnValue(
+        new Promise<Campaign>((_, reject) => (refuse = reject)),
+      )
+      const store = useCampaignStore()
+      await store.loadCurrent(6)
+
+      const saving = store.saveRule(CONDITIONS)
+      await store.loadCurrent(9)
+      refuse(new ApiError(422, 'validation_failed', 'Invalid.'))
+
+      expect(await saving).toBe(false)
+      expect(store.ruleError).toBeNull()
+    })
+
+    it('ignores the answer when another campaign was opened while it was saving', async () => {
+      vi.spyOn(api, 'getCampaign')
+        .mockResolvedValueOnce(withRule(6))
+        .mockResolvedValueOnce(withRule(9))
+      let answer: (saved: Campaign) => void = () => undefined
+      vi.spyOn(api, 'updateAudienceRule').mockReturnValue(
+        new Promise<Campaign>((resolve) => (answer = resolve)),
+      )
+      const store = useCampaignStore()
+      await store.loadCurrent(6)
+
+      const saving = store.saveRule(CONDITIONS)
+      await store.loadCurrent(9)
+      answer(withRule(6))
+
+      expect(await saving).toBe(false)
+      expect(store.current?.id).toBe(9)
+      expect(store.autoGenerateFor).toBeNull()
+    })
+  })
 })

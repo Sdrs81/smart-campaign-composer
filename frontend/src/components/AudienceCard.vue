@@ -77,9 +77,12 @@ async function removeCondition(index: number): Promise<void> {
 // The server names a problem by where it is, e.g. `conditions[1].value`; those go beside that condition.
 function problemsOf(index: number): string[] {
   const prefix = `conditions[${index === NEW_CONDITION ? conditions.value.length : index}]`
-  return Object.entries(props.error?.fieldErrors ?? {})
-    .filter(([path]) => path.startsWith(prefix))
-    .flatMap(([, messages]) => messages)
+  return (
+    Object.entries(props.error?.fieldErrors ?? {})
+      // `conditions[1]` must not also take `conditions[10]`'s problems.
+      .filter(([path]) => path === prefix || path.startsWith(`${prefix}.`))
+      .flatMap(([, messages]) => messages)
+  )
 }
 
 const generalProblems = computed(() => {

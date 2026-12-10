@@ -201,15 +201,17 @@ export const useCampaignStore = defineStore('campaign', () => {
     ruleError.value = null
     autoGenerateFor.value = null
     try {
-      adoptAudience(
-        await api.updateAudienceRule(campaign.id, {
-          version: campaign.segment_rule.version,
-          conditions,
-        }),
-      )
+      const saved = await api.updateAudienceRule(campaign.id, {
+        version: campaign.segment_rule.version,
+        conditions,
+      })
+      // Saving counts the audience, which takes a while: the person may have opened another campaign by now.
+      if (current.value?.id !== campaign.id) return false
+      adoptAudience(saved)
       return true
     } catch (failure) {
-      ruleError.value = toApiError(failure)
+      // The problem belongs to the campaign that was being saved, not to one opened since.
+      if (current.value?.id === campaign.id) ruleError.value = toApiError(failure)
       return false
     } finally {
       savingRule.value = false
