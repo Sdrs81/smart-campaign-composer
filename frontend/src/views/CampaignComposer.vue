@@ -148,6 +148,11 @@ onBeforeRouteLeave(() => store.leaveCurrent())
       v-if="campaign?.segment_rule && store.rules"
       :campaign="campaign"
       :segment="store.rules.segment"
+      :editable="canExtract && !isNew"
+      :busy="store.savingRule || store.composing"
+      :error="store.ruleError"
+      :save="store.saveRule"
+      @dismiss-error="store.clearRuleError()"
     />
 
     <!-- Not on the "new" page: it is replaced by the campaign page right after the extraction, which

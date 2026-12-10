@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest'
 
-import type { ContentRules } from '../../api/types'
 import { describeCondition } from '../describeCondition'
+import { field, operator, segment as buildSegment } from './fixtures'
 
-const SEGMENT = {
-  fields: [{ name: 'age', label: 'Yaş' }],
-  operators: [
-    { name: 'between', template: '{value}' },
-    { name: 'gt', template: '> {value}' },
-    { name: 'is_null', template: 'boş' },
+const SEGMENT = buildSegment(
+  [field('age', 'Yaş')],
+  [
+    operator('between', '{value}', 'range'),
+    operator('gt', '> {value}', 'single'),
+    operator('is_null', 'boş', 'none'),
   ],
-}
+)
 
 describe('describeCondition', () => {
   it('writes a range with an en dash', () => {
@@ -32,16 +32,13 @@ describe('describeCondition', () => {
   })
 
   it('shows the Turkish name of a stored value, and the stored value when it has none', () => {
-    const segment: ContentRules['segment'] = {
-      fields: [
-        { name: 'gender', label: 'Cinsiyet', value_labels: { female: 'Kadın', male: 'Erkek' } },
-        { name: 'platform', label: 'Platform', value_labels: {} },
+    const segment = buildSegment(
+      [
+        field('gender', 'Cinsiyet', { value_labels: { female: 'Kadın', male: 'Erkek' } }),
+        field('platform', 'Platform', { value_labels: {} }),
       ],
-      operators: [
-        { name: 'eq', template: '{value}' },
-        { name: 'in', template: '{value}' },
-      ],
-    }
+      [operator('eq', '{value}', 'single'), operator('in', '{value}', 'list')],
+    )
 
     expect(describeCondition({ field: 'gender', operator: 'eq', value: 'female' }, segment)).toBe(
       'Cinsiyet: Kadın',

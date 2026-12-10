@@ -6,6 +6,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { api, ApiError } from '../../api/client'
 import type { Campaign, ContentRules } from '../../api/types'
 import { routes } from '../../router'
+import { field, operator, segment } from '../../segment/__tests__/fixtures'
 import CampaignComposer from '../CampaignComposer.vue'
 
 const BRIEF = 'Sepeti terk eden altın seviye müşterilere indirim gönder'
@@ -15,16 +16,22 @@ const RULES: ContentRules = {
   limits: {},
   variables: [],
   brief: { min_length: 10, max_length: 1000 },
-  segment: {
-    fields: [
-      { name: 'loyalty_tier', label: 'Sadakat seviyesi' },
-      { name: 'last_cart_add_at', label: 'Sepete son ekleme tarihi' },
+  segment: segment(
+    [
+      field('loyalty_tier', 'Sadakat seviyesi', {
+        values: ['bronze', 'gold', 'platinum'],
+        operators: ['in'],
+      }),
+      field('last_cart_add_at', 'Sepete son ekleme tarihi', {
+        type: 'date',
+        operators: ['within_last_days'],
+      }),
     ],
-    operators: [
-      { name: 'in', template: '{value}' },
-      { name: 'within_last_days', template: 'son {value} gün içinde' },
+    [
+      operator('in', '{value}', 'list', 'şunlardan biri'),
+      operator('within_last_days', 'son {value} gün içinde', 'days', 'son günlerde oldu'),
     ],
-  },
+  ),
 }
 
 function campaign(overrides: Partial<Campaign> = {}): Campaign {
@@ -121,7 +128,7 @@ describe('CampaignComposer', () => {
     // The "new" page is replaced right after this, so the stream must start on the campaign page.
     expect(stream).not.toHaveBeenCalled()
     expect(router.currentRoute.value.name).toBe('campaign')
-    const chips = wrapper.findAll('ul[aria-label="Rule"] li').map((chip) => chip.text())
+    const chips = wrapper.findAll('ul[aria-label="Rule"] .chip').map((chip) => chip.text())
     expect(chips).toEqual([
       'Sadakat seviyesi: gold, platinum',
       'Sepete son ekleme tarihi: son 7 gün içinde',
@@ -248,6 +255,130 @@ describe('CampaignComposer', () => {
     expect(wrapper.find('button[type="submit"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('can no longer be changed')
     expect(wrapper.findAll('ul[aria-label="Rule"] li')).toHaveLength(2)
+    expect(wrapper.find('button[aria-label^="Edit condition"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Add condition')
+  })
+
+  describe('editing the rule', () => {
+    const buttonNamed = (
+      wrapper: Awaited<ReturnType<typeof mountComposer>>['wrapper'],
+      name: string,
+    ) => wrapper.findAll('button').find((button) => button.attributes('aria-label') === name)
+
+    async function openEditable() {
+      vi.spyOn(api, 'getCampaign').mockResolvedValue(EXTRACTED)
+      const stream = vi.spyOn(api, 'streamContent').mockReturnValue(new Promise(() => undefined))
+      const mounted = await mountComposer('/campaigns/5')
+      return { ...mounted, stream }
+    }
+
+    it('removes a condition after a confirmation, then writes the content again', async () => {
+      const update = vi.spyOn(api, 'updateAudienceRule').mockResolvedValue({
+        ...EXTRACTED,
+        segment_rule: { version: 1, conditions: [EXTRACTED.segment_rule!.conditions[1]!] },
+      })
+      const { wrapper, stream } = await openEditable()
+
+      await buttonNamed(wrapper, 'Remove condition: Sadakat seviyesi: gold, platinum')!.trigger(
+        'click',
+      )
+      expect(update).not.toHaveBeenCalled()
+      await wrapper
+        .findAll('button')
+        .find((button) => button.text() === 'Yes, remove')!
+        .trigger('click')
+      await flushPromises()
+
+      expect(update).toHaveBeenCalledExactlyOnceWith(5, {
+        version: 1,
+        conditions: [{ field: 'last_cart_add_at', operator: 'within_last_days', value: 7 }],
+      })
+      expect(wrapper.findAll('ul[aria-label="Rule"] .chip')).toHaveLength(1)
+      expect(stream).toHaveBeenCalledOnce()
+    })
+
+    it('does not let the last condition be removed', async () => {
+      const single = {
+        ...EXTRACTED,
+        segment_rule: { version: 1, conditions: [EXTRACTED.segment_rule!.conditions[0]!] },
+      }
+      vi.spyOn(api, 'getCampaign').mockResolvedValue(single)
+      const { wrapper } = await mountComposer('/campaigns/5')
+
+      const remove = buttonNamed(wrapper, 'Remove condition: Sadakat seviyesi: gold, platinum')!
+
+      expect(remove.attributes('disabled')).toBeDefined()
+      expect(wrapper.text()).toContain('A rule needs at least one condition.')
+    })
+
+    it('changes a value and sends the whole rule', async () => {
+      const update = vi.spyOn(api, 'updateAudienceRule').mockResolvedValue(EXTRACTED)
+      const { wrapper } = await openEditable()
+
+      await buttonNamed(
+        wrapper,
+        'Edit condition: Sepete son ekleme tarihi: son 7 gün içinde',
+      )!.trigger('click')
+      await wrapper.find('input[type="number"]').setValue('14')
+      await wrapper.find('form[aria-label="Edit"]').trigger('submit')
+      await flushPromises()
+
+      expect(update).toHaveBeenCalledExactlyOnceWith(5, {
+        version: 1,
+        conditions: [
+          { field: 'loyalty_tier', operator: 'in', value: ['gold', 'platinum'] },
+          { field: 'last_cart_add_at', operator: 'within_last_days', value: 14 },
+        ],
+      })
+      expect(wrapper.find('form[aria-label="Edit"]').exists()).toBe(false)
+    })
+
+    it('adds a condition from the registry fields and operators', async () => {
+      const update = vi.spyOn(api, 'updateAudienceRule').mockResolvedValue(EXTRACTED)
+      const { wrapper } = await openEditable()
+
+      await wrapper
+        .findAll('button')
+        .find((button) => button.text() === 'Add condition')!
+        .trigger('click')
+      const form = wrapper.find('form[aria-label="Add condition"]')
+      await form.findAll('select')[0]!.setValue('last_cart_add_at')
+      await form.find('input[type="number"]').setValue('30')
+      await form.trigger('submit')
+      await flushPromises()
+
+      expect(update).toHaveBeenCalledOnce()
+      expect(update.mock.calls[0]![1].conditions[2]).toEqual({
+        field: 'last_cart_add_at',
+        operator: 'within_last_days',
+        value: 30,
+      })
+    })
+
+    it('shows the server problem beside the condition and keeps the editor open', async () => {
+      vi.spyOn(api, 'updateAudienceRule').mockRejectedValue(
+        new ApiError(422, 'validation_failed', 'The given data was invalid.', {
+          errors: {
+            'conditions[1].value': ['must be a whole number of days from 1-365, got 999.'],
+          },
+        }),
+      )
+      const { wrapper, stream } = await openEditable()
+
+      await buttonNamed(
+        wrapper,
+        'Edit condition: Sepete son ekleme tarihi: son 7 gün içinde',
+      )!.trigger('click')
+      await wrapper.find('input[type="number"]').setValue('999')
+      await wrapper.find('form[aria-label="Edit"]').trigger('submit')
+      await flushPromises()
+
+      const form = wrapper.find('form[aria-label="Edit"]')
+      expect(form.find('[role="alert"]').text()).toContain('from 1-365')
+      expect(stream).not.toHaveBeenCalled()
+      // The same message is not repeated below the list.
+      expect(wrapper.findAll('[role="alert"]')).toHaveLength(1)
+    })
   })
 
   it('approves from the confirmation and moves on to the dashboard', async () => {
