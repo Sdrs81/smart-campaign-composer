@@ -178,6 +178,21 @@ it('fails the delivery once the retry policy gives up', function (): void {
     $job->assertNotReleased();
 });
 
+it('fails as outcome unknown when the last attempt may have been accepted by the provider', function (): void {
+    useProvider([SendResult::transient('Provider answered 503', providerMayHaveAccepted: true)]);
+    $delivery = pendingDelivery();
+    $delivery->forceFill(['attempts' => 4])->save();
+
+    $job = runJob($delivery);
+
+    $stored = $delivery->fresh();
+    expect($stored->status)->toBe(DeliveryStatus::Failed)
+        ->and($stored->attempts)->toBe(5)
+        ->and($stored->last_error)->toContain('may have been delivered')
+        ->and($stored->last_error_code)->toBe(DeliveryErrorCode::OutcomeUnknown);
+    $job->assertNotReleased();
+});
+
 it('calls the provider once when the same delivery is queued twice', function (): void {
     $provider = useProvider([SendResult::sent('msg-1')]);
     $delivery = pendingDelivery();

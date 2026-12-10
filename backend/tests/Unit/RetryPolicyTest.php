@@ -77,6 +77,19 @@ it('gives up after the fifth failed attempt', function (string $kind): void {
         ->and($fifth->reason)->toContain('5 attempts');
 })->with(['transient' => ['transient'], 'rate limited' => ['rate']]);
 
+it('gives up as outcome unknown when the last failure may have been accepted by the provider', function (): void {
+    $result = SendResult::transient('Provider answered 503', providerMayHaveAccepted: true);
+
+    $fourth = retryPolicyPicking()->decide($result, MAX_ATTEMPTS_TEST - 1);
+    $fifth = retryPolicyPicking()->decide($result, MAX_ATTEMPTS_TEST);
+
+    expect($fourth->shouldRetry())->toBeTrue()
+        ->and($fifth->shouldRetry())->toBeFalse()
+        ->and($fifth->errorCode)->toBe(DeliveryErrorCode::OutcomeUnknown)
+        ->and($fifth->reason)->toContain('5 attempts')
+        ->and($fifth->reason)->toContain('may have been delivered');
+});
+
 it('never retries a permanent failure', function (): void {
     $decision = retryPolicyPicking()->decide(SendResult::permanent('Provider answered 400: bad recipient'), 1);
 

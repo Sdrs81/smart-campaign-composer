@@ -158,6 +158,7 @@ Every answer was valid on the first try. The one miss is `web-books` ("expected 
 - Authentication and multi-user support.
 - Legal SMS text (İYS registration, opt-out wording).
 - Frequency capping across campaigns: one customer can receive several campaigns.
+- An unclear send (a 5xx or a timeout after the connection opened) ends as `failed` with the code `outcome_unknown`; nothing asks the provider whether it was delivered.
 - Opt-in is read again right before each send, but a withdrawal that lands in the few milliseconds between that read and the provider call is not caught.
 - GSM-7 vs UCS-2 segment counting for SMS; the limit counts visible characters.
 - Segment rules are a flat AND list; there is no OR or nested logic.

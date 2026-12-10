@@ -50,6 +50,11 @@ final readonly class RetryPolicy
     private function retryOrGiveUp(SendResult $result, int $finishedAttempts): RetryDecision
     {
         if ($finishedAttempts >= $this->maxAttempts) {
+            // Calling this "not sent" would be a guess: the provider may have taken the message before it failed to answer.
+            if ($result->providerMayHaveAccepted) {
+                return RetryDecision::giveUp(DeliveryErrorCode::OutcomeUnknown, "Gave up after {$finishedAttempts} attempts, and the message may have been delivered anyway: {$result->reason}");
+            }
+
             return RetryDecision::giveUp(DeliveryErrorCode::RetriesExhausted, "Gave up after {$finishedAttempts} attempts: {$result->reason}");
         }
 

@@ -148,6 +148,8 @@ export const en = {
       'The delivery service had an internal error while receiving this message. Failed attempts are retried automatically.',
     retries_exhausted:
       'The delivery service stayed unavailable after several attempts, so this message was not sent.',
+    outcome_unknown:
+      'Outcome unknown: the delivery service did not give a clear answer after several attempts, so this message may or may not have been delivered. Check with the recipient or the provider before sending it again.',
     provider_rejected:
       'The delivery service refused this message, for example because of an invalid number or address.',
     content_invalid:

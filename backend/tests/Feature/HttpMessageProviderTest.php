@@ -7,6 +7,8 @@ use App\Delivery\HttpMessageProvider;
 use App\Delivery\SendOutcome;
 use App\Delivery\SendResult;
 use App\Enums\Channel;
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Promise\Create;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
@@ -76,13 +78,53 @@ it('classifies 5xx as transient', function (int $status): void {
         ->and($result->errorCode)->toBe(DeliveryErrorCode::ProviderError);
 })->with([500, 503, 504]);
 
+it('treats a 5xx answer as possibly accepted', function (): void {
+    Http::fake(['provider.test/*' => Http::response('boom', 503)]);
+
+    expect(sendSms()->providerMayHaveAccepted)->toBeTrue();
+});
+
 it('classifies a connection failure or timeout as transient and unreachable', function (): void {
     Http::fake(['provider.test/*' => Http::failedConnection()]);
 
     $result = sendSms();
 
     expect($result->outcome)->toBe(SendOutcome::Transient)
-        ->and($result->errorCode)->toBe(DeliveryErrorCode::ProviderUnreachable);
+        ->and($result->errorCode)->toBe(DeliveryErrorCode::ProviderUnreachable)
+        ->and($result->providerMayHaveAccepted)->toBeFalse();
+});
+
+/** A cURL failure as Guzzle reports it: the error number and how long the connection took to open. */
+function curlFailure(int $errorNumber, float $connectSeconds): Closure
+{
+    return fn (Request $request) => Create::rejectionFor(new ConnectException(
+        "cURL error {$errorNumber}",
+        $request->toPsrRequest(),
+        null,
+        ['errno' => $errorNumber, 'connect_time' => $connectSeconds],
+    ));
+}
+
+it('treats a timeout after the connection opened as possibly accepted', function (): void {
+    Http::fake(['provider.test/*' => curlFailure(CURLE_OPERATION_TIMEDOUT, 0.02)]);
+
+    $result = sendSms();
+
+    expect($result->outcome)->toBe(SendOutcome::Transient)
+        ->and($result->errorCode)->toBe(DeliveryErrorCode::ProviderUnreachable)
+        ->and($result->providerMayHaveAccepted)->toBeTrue();
+});
+
+it('treats a timeout before the connection opened as not accepted', function (): void {
+    Http::fake(['provider.test/*' => curlFailure(CURLE_OPERATION_TIMEDOUT, 0.0)]);
+
+    expect(sendSms()->providerMayHaveAccepted)->toBeFalse();
+});
+
+it('treats a refused connection as not accepted', function (): void {
+    Http::fake(['provider.test/*' => curlFailure(CURLE_COULDNT_CONNECT, 0.0)]);
+
+    expect(sendSms()->providerMayHaveAccepted)->toBeFalse();
 });
 
 it('classifies other 4xx as permanent', function (int $status): void {

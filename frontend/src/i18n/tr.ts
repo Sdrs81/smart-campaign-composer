@@ -147,6 +147,8 @@ export const tr: typeof en = {
       'Gönderim servisi bu mesajı alırken kendi içinde bir hata verdi. Başarısız denemeler otomatik olarak tekrarlanır.',
     retries_exhausted:
       'Gönderim servisine birkaç denemeden sonra da ulaşılamadı, bu yüzden mesaj gönderilemedi.',
+    outcome_unknown:
+      'Sonuç belirsiz: gönderim servisi birkaç denemeden sonra da net bir yanıt vermedi; bu yüzden mesaj iletilmiş de olabilir, iletilmemiş de. Yeniden göndermeden önce alıcıdan ya da servisten teyit edin.',
     provider_rejected:
       'Gönderim servisi bu mesajı kabul etmedi; örneğin numara veya adres geçersiz olabilir.',
     content_invalid: 'Mesaj gönderilemedi: metni eksik ya da bu kanal için fazla uzun.',

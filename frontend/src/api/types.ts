@@ -99,6 +99,7 @@ export const DELIVERY_ERROR_CODES = [
   'provider_busy',
   'provider_error',
   'retries_exhausted',
+  'outcome_unknown',
   'provider_rejected',
   'content_invalid',
   'internal',
