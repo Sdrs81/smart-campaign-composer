@@ -378,6 +378,29 @@ describe('CampaignComposer', () => {
       expect(wrapper.find('form[aria-label="Edit"] [role="alert"]').exists()).toBe(false)
     })
 
+    it('names the condition a failed removal is about when no editor is open', async () => {
+      vi.spyOn(api, 'updateAudienceRule').mockRejectedValue(
+        new ApiError(422, 'validation_failed', 'The given data was invalid.', {
+          errors: { 'conditions[0].value': ['must be one of: female, male.'] },
+        }),
+      )
+      const { wrapper } = await openEditable()
+
+      await buttonNamed(
+        wrapper,
+        'Remove condition: Sepete son ekleme tarihi: son 7 gün içinde',
+      )!.trigger('click')
+      await wrapper
+        .findAll('button')
+        .find((button) => button.text() === 'Yes, remove')!
+        .trigger('click')
+      await flushPromises()
+
+      const alert = wrapper.find('[role="alert"]')
+      expect(alert.text()).toContain('must be one of: female, male.')
+      expect(alert.text()).toContain('Sadakat seviyesi')
+    })
+
     it('shows the server problem beside the condition and keeps the editor open', async () => {
       vi.spyOn(api, 'updateAudienceRule').mockRejectedValue(
         new ApiError(422, 'validation_failed', 'The given data was invalid.', {

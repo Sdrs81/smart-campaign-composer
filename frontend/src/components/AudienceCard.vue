@@ -75,24 +75,37 @@ async function removeCondition(index: number): Promise<void> {
 }
 
 // The server names a problem by where it is, e.g. `conditions[1].value`; those go beside that condition.
-function problemsOf(index: number): string[] {
-  const prefix = `conditions[${index === NEW_CONDITION ? conditions.value.length : index}]`
-  return (
-    Object.entries(props.error?.fieldErrors ?? {})
-      // `conditions[1]` must not also take `conditions[10]`'s problems.
-      .filter(([path]) => path === prefix || path.startsWith(`${prefix}.`))
-      .flatMap(([, messages]) => messages)
-  )
+function conditionPath(index: number): string {
+  return `conditions[${index === NEW_CONDITION ? conditions.value.length : index}]`
 }
 
+// `conditions[1]` must not also take `conditions[10]`'s problems.
+function isWithin(path: string, prefix: string): boolean {
+  return path === prefix || path.startsWith(`${prefix}.`)
+}
+
+function problemsOf(index: number): string[] {
+  const prefix = conditionPath(index)
+  return Object.entries(props.error?.fieldErrors ?? {})
+    .filter(([path]) => isWithin(path, prefix))
+    .flatMap(([, messages]) => messages)
+}
+
+// Problems with no editor open beside them (e.g. another condition turned out invalid while one was
+// removed) are listed here and name the condition they belong to.
 const generalProblems = computed(() => {
   if (!props.error) return []
-  const unplaced = Object.entries(props.error.fieldErrors)
-    .filter(([path]) => !path.startsWith('conditions['))
-    .flatMap(([, messages]) => messages)
-  const placedBesideEditor = editing.value !== null && problemsOf(editing.value).length > 0
-  if (unplaced.length > 0) return unplaced
-  return placedBesideEditor ? [] : [props.error.message]
+  const openPrefix = editing.value === null ? null : conditionPath(editing.value)
+  const listed = Object.entries(props.error.fieldErrors)
+    .filter(([path]) => openPrefix === null || !isWithin(path, openPrefix))
+    .flatMap(([path, messages]) => {
+      const position = /^conditions\[(\d+)\]/.exec(path)?.[1]
+      const chip = position === undefined ? undefined : chips.value[Number(position)]
+      return messages.map((message) => (chip === undefined ? message : `${chip}: ${message}`))
+    })
+  if (listed.length > 0) return listed
+  const besideEditor = editing.value !== null && problemsOf(editing.value).length > 0
+  return besideEditor ? [] : [props.error.message]
 })
 
 const buttonClass =

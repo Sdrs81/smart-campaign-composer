@@ -8,6 +8,7 @@ use App\Models\Customer;
 use App\Segment\FieldRegistry;
 use App\Segment\Operator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 
 uses(RefreshDatabase::class);
 
@@ -126,6 +127,32 @@ it('answers 409 for an approved campaign', function (): void {
         ->assertJsonPath('error.code', 'invalid_campaign_transition');
 
     expect($campaign->fresh()->status)->toBe(CampaignStatus::Approved);
+});
+
+it('answers 409 and changes nothing when the campaign is approved while the audience is being counted', function (): void {
+    Customer::factory()->create(['gender' => 'male']);
+    $campaign = campaignWithProposedRule();
+    $campaign->setContent();
+    $campaign->save();
+    $campaign->messages()->create(['channel' => 'sms', 'subject' => null, 'body' => 'Merhaba', 'source' => 'llm']);
+
+    // The approval lands on the first read of customers, i.e. after the first check and before the locked one.
+    $approved = false;
+    DB::listen(function ($query) use (&$approved, $campaign): void {
+        if (! $approved && str_contains($query->sql, 'from "customers"')) {
+            $approved = true;
+            DB::table('campaigns')->where('id', $campaign->id)->update(['status' => CampaignStatus::Approved->value]);
+        }
+    });
+
+    $this->putJson("/api/campaigns/{$campaign->id}/audience/rule", editedRuleBody([['field' => 'gender', 'operator' => 'eq', 'value' => 'male']]))
+        ->assertStatus(409)
+        ->assertJsonPath('error.code', 'invalid_campaign_transition');
+
+    expect($approved)->toBeTrue()
+        ->and($campaign->fresh()->status)->toBe(CampaignStatus::Approved)
+        ->and($campaign->fresh()->segment_rule['conditions'][0]['value'])->toBe('female')
+        ->and($campaign->fresh()->messages)->toHaveCount(1);
 });
 
 it('answers 409 for a draft that has no rule to edit yet', function (): void {
