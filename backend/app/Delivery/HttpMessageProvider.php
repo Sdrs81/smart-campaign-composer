@@ -7,6 +7,7 @@ namespace App\Delivery;
 use App\Enums\Channel;
 use DateTimeImmutable;
 use DateTimeInterface;
+use DateTimeZone;
 use GuzzleHttp\Exception\ConnectException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
@@ -89,7 +90,8 @@ final readonly class HttpMessageProvider implements MessageProvider
             return (int) $header;
         }
 
-        $date = DateTimeImmutable::createFromFormat(DateTimeInterface::RFC7231, $header);
+        // The format's "GMT" is only literal text, so the zone has to be given or the default one is used.
+        $date = DateTimeImmutable::createFromFormat(DateTimeInterface::RFC7231, $header, new DateTimeZone('UTC'));
         if ($date === false) {
             return null;
         }

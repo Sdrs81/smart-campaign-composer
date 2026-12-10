@@ -63,6 +63,19 @@ it('reads Retry-After given as an HTTP date as the seconds until then', function
     'a date in the past' => ['Wed, 21 Oct 2015 07:00:00 GMT', 0],
 ]);
 
+it('reads an HTTP date as GMT whatever the default timezone is', function (): void {
+    $default = date_default_timezone_get();
+    date_default_timezone_set('Europe/Istanbul');
+    Carbon::setTestNow('2015-10-21 07:27:50 UTC');
+    Http::fake(['provider.test/*' => Http::response('slow down', 429, ['Retry-After' => 'Wed, 21 Oct 2015 07:28:00 GMT'])]);
+
+    try {
+        expect(sendSms()->retryAfterSeconds)->toBe(10);
+    } finally {
+        date_default_timezone_set($default);
+    }
+});
+
 it('leaves retry-after empty when a 429 carries no usable header', function (string $header): void {
     Http::fake(['provider.test/*' => Http::response('slow down', 429, ['Retry-After' => $header])]);
 
