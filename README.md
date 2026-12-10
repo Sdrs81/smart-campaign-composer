@@ -1,5 +1,7 @@
 # Smart Campaign Composer
 
+[![CI](https://github.com/Sdrs81/smart-campaign-composer/actions/workflows/ci.yml/badge.svg)](https://github.com/Sdrs81/smart-campaign-composer/actions/workflows/ci.yml)
+
 A marketer writes a campaign brief in plain language. Claude turns it into a segment rule and SMS/email copy, a human previews, edits and approves it, the messages go through a queue to a mock provider, and a dashboard shows delivery status live.
 
 ## Setup
@@ -108,6 +110,7 @@ Errors share one body: `{"error":{"code":"...","message":"...","details":{}}}`.
 
 - **`make test`** runs the backend (Pest), mock provider (Pest, Redis db 1) and frontend (Vitest) suites inside Docker. Backend integration tests use the real Postgres and Redis containers, in a separate `campaign_test` database and Redis db, so development data is never touched.
 - **`make lint`** runs Pint, Larastan, ESLint, the type check and Prettier.
+- **CI** (`.github/workflows/ci.yml`) runs `make lint` and `make test` as two parallel jobs on every push and pull request. Smoke and e2e stay local.
 - **`make smoke`** (stack running, Node on the host) sends a large campaign through the mock provider with its fault injection on, then checks the app's database against the provider's counters (no duplicates, nothing lost) and that the sender's own peak (`send_peak_per_second`) stays ≤ 100 per second per channel.
 - **`make e2e`** drives the real stack in Chromium: brief → audience → streamed content → edit → approve → dashboard `completed`. Screenshots land in `frontend/e2e/artifacts/`.
 
@@ -167,4 +170,3 @@ Every answer was valid on the first try. The one miss is `web-books` ("expected 
   - Scheduled sending: an approved campaign starts at once.
   - A/B variants: each campaign has one SMS and one email text.
   - Content in the customer's language: `customers.language` is stored, but the content is written in Turkish only.
-  - A CI pipeline: tests, lint, smoke and e2e run locally with `make`.
