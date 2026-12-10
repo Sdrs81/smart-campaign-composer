@@ -8,6 +8,7 @@ use App\Delivery\SendOutcome;
 use App\Delivery\SendResult;
 use App\Enums\Channel;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 
 // Needs the framework for the Http facade, so it lives in Feature although it touches no database.
@@ -15,6 +16,10 @@ use Illuminate\Support\Facades\Http;
 beforeEach(function (): void {
     Http::preventStrayRequests();
     config()->set('delivery.provider.url', 'http://provider.test');
+});
+
+afterEach(function (): void {
+    Carbon::setTestNow();
 });
 
 function sendSms(): SendResult
@@ -46,11 +51,21 @@ it('classifies 429 as rate limited and reads Retry-After', function (): void {
         ->and($result->errorCode)->toBe(DeliveryErrorCode::ProviderBusy);
 });
 
-it('leaves retry-after empty when a 429 carries no usable header', function (): void {
-    Http::fake(['provider.test/*' => Http::response('slow down', 429, ['Retry-After' => 'soon'])]);
+it('reads Retry-After given as an HTTP date as the seconds until then', function (string $header, int $expectedSeconds): void {
+    Carbon::setTestNow('2015-10-21 07:27:50 UTC');
+    Http::fake(['provider.test/*' => Http::response('slow down', 429, ['Retry-After' => $header])]);
+
+    expect(sendSms()->retryAfterSeconds)->toBe($expectedSeconds);
+})->with([
+    'a date in the future' => ['Wed, 21 Oct 2015 07:28:00 GMT', 10],
+    'a date in the past' => ['Wed, 21 Oct 2015 07:00:00 GMT', 0],
+]);
+
+it('leaves retry-after empty when a 429 carries no usable header', function (string $header): void {
+    Http::fake(['provider.test/*' => Http::response('slow down', 429, ['Retry-After' => $header])]);
 
     expect(sendSms()->retryAfterSeconds)->toBeNull();
-});
+})->with(['soon', 'Wed, 99 Foo 2015 07:28:00 GMT', '-5', '']);
 
 it('classifies 5xx as transient', function (int $status): void {
     Http::fake(['provider.test/*' => Http::response('boom', $status)]);

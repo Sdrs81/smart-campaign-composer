@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Delivery;
 
 use App\Enums\Channel;
+use DateTimeImmutable;
+use DateTimeInterface;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
@@ -57,10 +59,20 @@ final readonly class HttpMessageProvider implements MessageProvider
         };
     }
 
+    /** Retry-After is either a number of seconds or an HTTP date (RFC 7231); anything else is unusable. */
     private function retryAfterSeconds(Response $response): ?int
     {
         $header = $response->header('Retry-After');
 
-        return ctype_digit($header) ? (int) $header : null;
+        if (ctype_digit($header)) {
+            return (int) $header;
+        }
+
+        $date = DateTimeImmutable::createFromFormat(DateTimeInterface::RFC7231, $header);
+        if ($date === false) {
+            return null;
+        }
+
+        return max(0, $date->getTimestamp() - now()->getTimestamp());
     }
 }
