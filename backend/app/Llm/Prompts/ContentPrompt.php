@@ -37,7 +37,7 @@ final class ContentPrompt
     }
 
     /**
-     * @param  string  $ruleExplanation  how the audience was read from the brief (SegmentExtraction::$explanation)
+     * @param  string  $ruleExplanation  who the audience is: the stored rule, which the marketer may have edited after writing the brief
      */
     public function userMessage(string $brief, string $tone, AudienceSummary $audience, string $ruleExplanation): string
     {

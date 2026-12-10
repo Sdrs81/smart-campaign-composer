@@ -81,6 +81,15 @@ Longest customer values (leave room for them):
 TEXT);
 });
 
+it('tells the model that the audience description wins over the brief, under the label the user message uses', function (): void {
+    $label = 'how the audience was chosen';
+    $message = contentPrompt()->userMessage('Kısa brief metni', 'resmi', new AudienceSummary([], 0, [], []), 'Açıklama');
+
+    // The rule in the system prompt points at a line of the user message by name; both must keep that name.
+    expect($message)->toContain("- {$label}: ")
+        ->and(contentPrompt()->system())->toContain("(\"{$label}\")")->toContain('follow the audience description');
+});
+
 it('treats a channel missing from the audience as zero', function (): void {
     $message = contentPrompt()->userMessage('Kısa brief metni', 'resmi', new AudienceSummary([], 0, [], []), 'Açıklama');
 
