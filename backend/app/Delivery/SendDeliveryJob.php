@@ -107,13 +107,8 @@ class SendDeliveryJob implements ShouldQueue
         PersonalizationRenderer $renderer,
         SendRateLimiter $rateLimiter,
     ): void {
-        $customer = $delivery->customer;
-
         // Opt-in is checked again here because consent may have been withdrawn since the audience was frozen.
-        if (! $customer->canReceive($delivery->channel)) {
-            $delivery->skip(DeliveryErrorCode::ConsentWithdrawn, "The customer can no longer receive {$delivery->channel->value} messages (consent withdrawn or no address).");
-            $this->saveAndLog($delivery);
-
+        if ($this->skipWhenConsentWithdrawn($delivery)) {
             return;
         }
 
@@ -128,7 +123,7 @@ class SendDeliveryJob implements ShouldQueue
             return;
         }
 
-        $payload = $this->renderPayload($message, $customer, $renderer);
+        $payload = $this->renderPayload($message, $delivery->customer, $renderer);
         $lengthProblem = $this->lengthProblem($delivery->channel, $payload, $renderer);
         if ($lengthProblem !== null) {
             $delivery->markFailed(DeliveryErrorCode::ContentInvalid, $lengthProblem);
@@ -148,9 +143,29 @@ class SendDeliveryJob implements ShouldQueue
             return;
         }
 
+        // The wait can last seconds, so consent is read from the database again right before the send.
+        if ($this->skipWhenConsentWithdrawn($delivery, reloadCustomer: true)) {
+            return;
+        }
+
         $result = $provider->send($delivery->channel, $payload, $delivery->idempotency_key);
 
         $this->recordResult($delivery, $result, $retryPolicy);
+    }
+
+    /** Skips the delivery and returns true when its customer can no longer receive the channel. */
+    private function skipWhenConsentWithdrawn(Delivery $delivery, bool $reloadCustomer = false): bool
+    {
+        $customer = $reloadCustomer ? $delivery->customer()->first() : $delivery->customer;
+
+        if ($customer->canReceive($delivery->channel)) {
+            return false;
+        }
+
+        $delivery->skip(DeliveryErrorCode::ConsentWithdrawn, "The customer can no longer receive {$delivery->channel->value} messages (consent withdrawn or no address).");
+        $this->saveAndLog($delivery);
+
+        return true;
     }
 
     /**

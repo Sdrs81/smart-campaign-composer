@@ -286,6 +286,30 @@ it('gives the claim back and tries again later when the channel stays saturated'
     $job->assertReleased(delay: 1);
 });
 
+it('skips a delivery whose consent was withdrawn while it waited for a rate-limit slot', function (): void {
+    $provider = useProvider([SendResult::sent('msg-1')]);
+    $delivery = pendingDelivery();
+    $customerId = $delivery->customer_id;
+    // The wait can last several seconds; the customer opts out during it.
+    app()->instance(SendRateLimiter::class, new class($customerId) implements SendRateLimiter
+    {
+        public function __construct(private readonly int $customerId) {}
+
+        public function await(Channel $channel): void
+        {
+            Customer::query()->whereKey($this->customerId)->update(['sms_opt_in' => false]);
+        }
+    });
+
+    runJob($delivery);
+
+    $stored = $delivery->fresh();
+    expect($provider->calls)->toBeEmpty()
+        ->and($stored->status)->toBe(DeliveryStatus::Skipped)
+        ->and($stored->attempts)->toBe(0)
+        ->and($stored->last_error_code)->toBe(DeliveryErrorCode::ConsentWithdrawn);
+});
+
 it('retries an unexpected exception only after the claim has gone stale, then sends', function (): void {
     $broken = new class implements MessageProvider
     {
