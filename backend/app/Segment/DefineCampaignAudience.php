@@ -10,8 +10,9 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Brief → rule → opt-in counts, stored on the campaign. Safe to repeat until approval: the rule is never
- * edited by hand, so changing the brief and running this again is the only way to change the audience.
+ * Brief → rule → opt-in counts, stored on the campaign. Safe to repeat until approval. A person can also
+ * adjust the proposed rule directly (`UpdateCampaignAudienceRule`); running this again replaces such an edit
+ * with a fresh proposal from the brief.
  */
 final class DefineCampaignAudience
 {
