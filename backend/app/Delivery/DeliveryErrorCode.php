@@ -15,6 +15,7 @@ enum DeliveryErrorCode: string
     case ProviderBusy = 'provider_busy';
     case ProviderError = 'provider_error';
     case RetriesExhausted = 'retries_exhausted';
+    case OutcomeUnknown = 'outcome_unknown';
     case ProviderRejected = 'provider_rejected';
     case ContentInvalid = 'content_invalid';
     case Internal = 'internal';

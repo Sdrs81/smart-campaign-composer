@@ -57,11 +57,38 @@ export const en = {
     rule: 'Rule',
     unsupported: 'Not applied to the audience (no matching field):',
   },
+  rule: {
+    edit: 'Edit',
+    remove: 'Remove',
+    add: 'Add condition',
+    save: 'Save',
+    saving: 'Saving…',
+    cancel: 'Cancel',
+    field: 'Field',
+    operator: 'Condition',
+    value: 'Value',
+    from: 'From',
+    to: 'To',
+    days: 'Number of days',
+    values: 'Values (at most {max})',
+    noValue: 'This condition needs no value.',
+    allowedRange: 'Allowed: {min}–{max}',
+    editNamed: 'Edit condition: {rule}',
+    removeNamed: 'Remove condition: {rule}',
+    removeQuestion: 'Remove this condition?',
+    confirmRemove: 'Yes, remove',
+    keep: 'Keep',
+    lastCondition: 'A rule needs at least one condition.',
+    note: 'Changing the rule counts the audience again and rewrites the message text. Running the extraction again from the brief replaces your changes.',
+  },
   composer: {
     newTitle: 'New campaign',
     title: 'Campaign #{id}',
     loading: 'Loading…',
     notExpressible: 'Not expressible: {criterion}',
+    nothingExpressible:
+      'None of the criteria in the brief could be turned into an audience condition.',
+    tryAgain: 'Edit the brief and try the extraction again.',
     unreachable: 'The service is unreachable right now. Use the button above to try again.',
     approvedLocked: 'This campaign is approved; its audience can no longer be changed.',
     viewDashboard: 'View delivery dashboard',
@@ -148,6 +175,8 @@ export const en = {
       'The delivery service had an internal error while receiving this message. Failed attempts are retried automatically.',
     retries_exhausted:
       'The delivery service stayed unavailable after several attempts, so this message was not sent.',
+    outcome_unknown:
+      'Outcome unknown: the delivery service did not give a clear answer after several attempts, so this message may or may not have been delivered. Check with the recipient or the provider before sending it again.',
     provider_rejected:
       'The delivery service refused this message, for example because of an invalid number or address.',
     content_invalid:

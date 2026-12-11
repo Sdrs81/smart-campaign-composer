@@ -20,6 +20,7 @@ final readonly class RetryPolicy
      */
     public function __construct(
         private int $maxAttempts,
+        private int $maxRateLimitedAnswers,
         private int $baseDelayMilliseconds,
         private int $maxDelayMilliseconds,
         private Closure $random,
@@ -29,6 +30,7 @@ final readonly class RetryPolicy
     {
         return new self(
             (int) config('delivery.retry.max_attempts'),
+            (int) config('delivery.retry.max_rate_limited_answers'),
             (int) config('delivery.retry.base_delay_ms'),
             (int) config('delivery.retry.max_delay_ms'),
             random_int(...),
@@ -36,31 +38,43 @@ final readonly class RetryPolicy
     }
 
     /**
-     * @param  int  $finishedAttempts  provider attempts made so far, including the one that just failed (1 after the first)
+     * @param  int  $finishedAttempts  provider attempts made so far, including the one that just failed (1 after the first); a 429 is not one
+     * @param  int  $rateLimitedAnswers  429 answers so far, including the one that just came (1 after the first)
      */
-    public function decide(SendResult $result, int $finishedAttempts): RetryDecision
+    public function decide(SendResult $result, int $finishedAttempts, int $rateLimitedAnswers = 0): RetryDecision
     {
         return match ($result->outcome) {
             SendOutcome::Sent => throw new InvalidArgumentException('A sent message needs no retry decision; decide() takes a failed result.'),
             SendOutcome::Permanent => RetryDecision::giveUp(DeliveryErrorCode::ProviderRejected, 'The provider refused the message for good: '.$result->reason),
-            SendOutcome::RateLimited, SendOutcome::Transient => $this->retryOrGiveUp($result, $finishedAttempts),
+            SendOutcome::RateLimited => $this->retryRateLimited($result, $rateLimitedAnswers),
+            SendOutcome::Transient => $this->retryTransient($result, $finishedAttempts),
         };
     }
 
-    private function retryOrGiveUp(SendResult $result, int $finishedAttempts): RetryDecision
+    private function retryTransient(SendResult $result, int $finishedAttempts): RetryDecision
     {
         if ($finishedAttempts >= $this->maxAttempts) {
+            // Calling this "not sent" would be a guess: the provider may have taken the message before it failed to answer.
+            if ($result->providerMayHaveAccepted) {
+                return RetryDecision::giveUp(DeliveryErrorCode::OutcomeUnknown, "Gave up after {$finishedAttempts} attempts, and the message may have been delivered anyway: {$result->reason}");
+            }
+
             return RetryDecision::giveUp(DeliveryErrorCode::RetriesExhausted, "Gave up after {$finishedAttempts} attempts: {$result->reason}");
         }
 
-        $backoff = $this->backoffMilliseconds($finishedAttempts);
+        return RetryDecision::retryIn($this->backoffMilliseconds($finishedAttempts));
+    }
 
-        if ($result->retryAfterSeconds === null) {
-            return RetryDecision::retryIn($backoff);
+    private function retryRateLimited(SendResult $result, int $rateLimitedAnswers): RetryDecision
+    {
+        if ($rateLimitedAnswers >= $this->maxRateLimitedAnswers) {
+            return RetryDecision::giveUp(DeliveryErrorCode::RetriesExhausted, "Gave up after {$rateLimitedAnswers} rate-limit answers: {$result->reason}");
         }
 
         // The provider's own wait is a floor: coming back earlier would only be refused again.
-        return RetryDecision::retryIn(max($result->retryAfterSeconds * self::MILLISECONDS_PER_SECOND, $backoff));
+        $providerWait = ($result->retryAfterSeconds ?? 0) * self::MILLISECONDS_PER_SECOND;
+
+        return RetryDecision::retryIn(max($providerWait, $this->backoffMilliseconds($rateLimitedAnswers)));
     }
 
     /**

@@ -4,7 +4,7 @@ import { ref, shallowRef } from 'vue'
 import { api, ApiError } from '../api/client'
 import { toApiError } from '../api/errors'
 import { i18n } from '../i18n'
-import type { Campaign, ContentRules, Paginated } from '../api/types'
+import type { Campaign, ContentRules, Paginated, SegmentCondition } from '../api/types'
 
 export const useCampaignStore = defineStore('campaign', () => {
   // Replaced whole on every fetch, so it is not made deeply reactive.
@@ -80,6 +80,7 @@ export const useCampaignStore = defineStore('campaign', () => {
     adoptHeldCopy = false
     // A reload or another campaign never starts generation on its own.
     autoGenerateFor.value = null
+    ruleError.value = null
 
     loadingCurrent?.abort()
     const controller = new AbortController()
@@ -150,6 +151,7 @@ export const useCampaignStore = defineStore('campaign', () => {
     composeError.value = null
     adoptHeldCopy = false
     autoGenerateFor.value = null
+    ruleError.value = null
   }
 
   function clearAutoGenerate(): void {
@@ -158,27 +160,68 @@ export const useCampaignStore = defineStore('campaign', () => {
 
   /**
    * Runs the audience extraction for the held campaign, from `brief` when it was edited. A failure is kept in
-   * `composeError`, the campaign stays.
+   * `composeError`, the campaign stays. An earlier error stays until the answer comes, so what the page hid
+   * because of it does not flash back while the new request is out.
    */
   async function extractAudience(brief?: string): Promise<void> {
     const campaign = current.value
     if (!campaign) return
     composing.value = true
-    composeError.value = null
     autoGenerateFor.value = null
     try {
-      const extracted = await api.defineAudience(campaign.id, brief)
-      current.value = extracted
-      // Running the extraction is the click that asks for new text: the server has dropped the old text with
-      // the old audience, so the content is written again. A campaign that still has text is left alone.
-      if (extracted.status === 'audience_ready' && (extracted.messages?.length ?? 0) === 0) {
-        autoGenerateFor.value = extracted.id
-      }
+      const defined = await api.defineAudience(campaign.id, brief)
+      composeError.value = null
+      adoptAudience(defined)
     } catch (failure) {
       composeError.value = toApiError(failure)
     } finally {
       composing.value = false
     }
+  }
+
+  /**
+   * Takes the campaign the server returned after its audience was defined. That is the click that asks for new
+   * text: the server has dropped the old text with the old audience, so the content is written again. A
+   * campaign that still has text is left alone.
+   */
+  function adoptAudience(defined: Campaign): void {
+    current.value = defined
+    if (defined.status === 'audience_ready' && (defined.messages?.length ?? 0) === 0) {
+      autoGenerateFor.value = defined.id
+    }
+  }
+
+  const savingRule = ref(false)
+  // Kept apart from `composeError`: the rule editor shows its own problems next to the conditions.
+  const ruleError = shallowRef<ApiError | null>(null)
+
+  /** Saves an edited rule for the held campaign. Returns false when the server refused it; `ruleError` says why. */
+  async function saveRule(conditions: SegmentCondition[]): Promise<boolean> {
+    const campaign = current.value
+    if (!campaign?.segment_rule || savingRule.value) return false
+    savingRule.value = true
+    ruleError.value = null
+    autoGenerateFor.value = null
+    try {
+      const saved = await api.updateAudienceRule(campaign.id, {
+        version: campaign.segment_rule.version,
+        conditions,
+      })
+      // Saving counts the audience, which takes a while: the person may have opened another campaign by now.
+      if (current.value?.id !== campaign.id) return false
+      adoptAudience(saved)
+      return true
+    } catch (failure) {
+      // The problem belongs to the campaign that was being saved, not to one opened since.
+      if (current.value?.id === campaign.id) ruleError.value = toApiError(failure)
+      return false
+    } finally {
+      savingRule.value = false
+    }
+  }
+
+  function clearRuleError(): void {
+    ruleError.value = null
   }
 
   /** Creates the campaign, then extracts its audience. Returns the new id, or null when creating failed. */
@@ -222,5 +265,9 @@ export const useCampaignStore = defineStore('campaign', () => {
     startNew,
     extractAudience,
     createAndExtract,
+    savingRule,
+    ruleError,
+    saveRule,
+    clearRuleError,
   }
 })

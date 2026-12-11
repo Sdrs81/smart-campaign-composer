@@ -8,6 +8,7 @@ import type {
   EditableContent,
   Paginated,
   Preview,
+  SegmentRule,
 } from './types'
 
 export { ApiError } from './errors'
@@ -56,6 +57,9 @@ export const api = {
       `/campaigns/${id}/audience`,
       brief === undefined ? undefined : { brief },
     ),
+  // The rule replaces the stored one; the server checks it with the same parser as the model's answer.
+  updateAudienceRule: (id: number, rule: SegmentRule) =>
+    requestData<Campaign>('PUT', `/campaigns/${id}/audience/rule`, rule),
   approveCampaign: (id: number) => requestData<Campaign>('POST', `/campaigns/${id}/approve`),
   updateContent: (id: number, content: EditableContent) =>
     requestData<Campaign>('PUT', `/campaigns/${id}/content`, content),

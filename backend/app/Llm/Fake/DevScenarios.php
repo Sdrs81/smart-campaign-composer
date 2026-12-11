@@ -29,6 +29,11 @@ final class DevScenarios
 
     private const BRIEF_PATTERN = '#<brief>(.*?)</brief>#s';
 
+    private const NOTHING_EXPRESSIBLE = 'Briefteki ölçütlerin hiçbiri bir kitle koşuluna çevrilemedi.';
+
+    // The line ContentPrompt writes the stored rule on; the JSON has no line break of its own.
+    private const AUDIENCE_RULE_PATTERN = '#- how the audience was chosen: (\{.*\})\n</audience>#';
+
     // Two names keep an SMS inside its limit; a brief naming more gets the first two.
     private const MAX_CATEGORIES_NAMED = 2;
 
@@ -55,7 +60,7 @@ final class DevScenarios
             'segment' => $this->segmentFor($scenario, $brief),
             // "Generate again" sends the same brief, so the run number steps through the variants; the audience
             // and the %OFFER% facts come from the brief alone and stay the same.
-            'content' => $this->contentVariant($brief, $this->contentRun === null ? 0 : ($this->contentRun)(sha1($brief)) - 1),
+            'content' => $this->contentVariant($brief, $this->contentRun === null ? 0 : ($this->contentRun)(sha1($brief)) - 1, $this->audienceConditionsOf($request)),
             default => throw new LogicException("DevScenarios has no answer for purpose '{$request->purpose}'; supported: segment, content."),
         };
         $text = json_encode($answer, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -79,13 +84,14 @@ final class DevScenarios
      * the same in the SMS and the email by construction. A fact the brief does not state falls back
      * to the variant's own default offer; city names are never written into the fixtures.
      *
+     * @param  list<array{field: string, operator: string, value: mixed}>|null  $audienceConditions  the stored rule, which the marketer may have edited; without it the brief is read
      * @return array{sms: array{body: string}, email: array{subject: string, body: string}}
      */
-    public function contentVariant(string $brief, int $variant = 0): array
+    public function contentVariant(string $brief, int $variant = 0, ?array $audienceConditions = null): array
     {
         $variants = $this->scenarioFor($brief)['content'];
         $chosen = $variants[$variant % count($variants)];
-        $facts = $this->reader?->facts($brief) ?? ['discount' => null, 'city' => null, 'categories' => []];
+        $facts = $this->reader?->facts($brief, $audienceConditions) ?? ['discount' => null, 'city' => null, 'categories' => []];
 
         $offer = $facts['discount'] !== null ? "%{$facts['discount']} indirim" : $chosen['offer'];
         if ($facts['city'] !== null) {
@@ -115,32 +121,34 @@ final class DevScenarios
     }
 
     /**
-     * The scenario's conditions, with what the brief states itself laid over them field by field: the brief
-     * wins on a shared field, and the generic scenario's "everyone" condition is dropped once the brief
-     * names a real filter.
+     * What the brief states decides the rule: a real model would not add a filter the brief never
+     * mentions, so the scenario's own conditions are the answer only for a brief that states none.
+     * The criteria the fake knows it cannot express are listed next to the scenario's own.
      *
      * @param  Scenario  $scenario
      * @return array<string, mixed>
      */
     private function segmentFor(array $scenario, string $brief): array
     {
-        $read = $this->reader?->read($brief) ?? [];
         $segment = $scenario['segment'];
-        if ($read === []) {
+        if ($this->reader === null) {
             return $segment;
         }
 
-        $conditions = $scenario['keywords'] === [] ? [] : $segment['rule']['conditions'];
-        foreach ($read as $condition) {
-            $position = array_search($condition['field'], array_column($conditions, 'field'), true);
-            if ($position === false) {
-                $conditions[] = $condition;
-            } else {
-                $conditions[$position] = $condition;
+        $segment['unsupported_criteria'] = array_values(array_unique([...$segment['unsupported_criteria'], ...$this->reader->unsupported($brief)]));
+        $read = $this->reader->read($brief);
+        if ($read === []) {
+            // A brief that only states what cannot be filtered gets no rule, as a real model would answer,
+            // instead of the scenario's "everyone" rule next to a list of ignored criteria.
+            if ($segment['unsupported_criteria'] !== []) {
+                $segment['rule']['conditions'] = [];
+                $segment['explanation'] = self::NOTHING_EXPRESSIBLE;
             }
-        }
-        $conditions = array_slice($conditions, 0, SegmentRule::MAX_CONDITIONS);
 
+            return $segment;
+        }
+
+        $conditions = array_slice($read, 0, SegmentRule::MAX_CONDITIONS);
         $segment['rule']['conditions'] = $conditions;
         $segment['explanation'] = $this->reader->describe($conditions);
 
@@ -175,6 +183,23 @@ final class DevScenarios
         preg_match(self::BRIEF_PATTERN, $request->messages[0]['content'] ?? '', $match);
 
         return $match[1] ?? '';
+    }
+
+    /**
+     * The conditions the content request carries as the description of the chosen audience (the stored
+     * rule as JSON); null when the request has none, e.g. a bare brief.
+     *
+     * @return list<array{field: string, operator: string, value: mixed}>|null
+     */
+    private function audienceConditionsOf(LlmRequest $request): ?array
+    {
+        if (preg_match(self::AUDIENCE_RULE_PATTERN, $request->messages[0]['content'] ?? '', $match) !== 1) {
+            return null;
+        }
+        $stored = json_decode($match[1], true);
+        $conditions = is_array($stored) ? ($stored['rule']['conditions'] ?? null) : null;
+
+        return is_array($conditions) ? array_values($conditions) : null;
     }
 
     /** @return list<Scenario> */

@@ -154,3 +154,13 @@ it('masks a rejected recipient that the provider error echoes', function (): voi
 it('answers 404 for an unknown campaign', function (): void {
     $this->getJson('/api/campaigns/999999/stats')->assertNotFound();
 });
+
+it('counts rate-limit answers as retries too', function (): void {
+    $campaign = statsCampaign();
+    statsDelivery($campaign, 'sms', 'sent', ['attempts' => 1, 'rate_limited_count' => 3]); // 3 retries
+    statsDelivery($campaign, 'sms', 'pending', ['attempts' => 0, 'rate_limited_count' => 2]); // 2 scheduled retries
+
+    $this->getJson("/api/campaigns/{$campaign->id}/stats")
+        ->assertOk()
+        ->assertJsonPath('data.total_retries', 5);
+});

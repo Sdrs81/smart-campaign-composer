@@ -50,7 +50,7 @@ function useProvider(array $script): ScriptedProvider
     $provider = new ScriptedProvider($script);
     app()->instance(MessageProvider::class, $provider);
     // Jitter pinned to its maximum so a delay can be compared with Retry-After.
-    app()->instance(RetryPolicy::class, new RetryPolicy(5, 200, 10000, fn (int $min, int $max): int => $max));
+    app()->instance(RetryPolicy::class, new RetryPolicy(5, 20, 200, 10000, fn (int $min, int $max): int => $max));
 
     return $provider;
 }
@@ -163,6 +163,36 @@ it('waits at least Retry-After after a 429', function (): void {
     $job->assertReleased(delay: 3);
 });
 
+it('does not use up an attempt on a 429', function (): void {
+    useProvider([SendResult::rateLimited(1, 'Provider answered 429')]);
+    $delivery = pendingDelivery();
+    // One more counted attempt would exhaust the retry policy.
+    $delivery->forceFill(['attempts' => 4])->save();
+
+    runJob($delivery);
+
+    $stored = $delivery->fresh();
+    expect($stored->status)->toBe(DeliveryStatus::Pending)
+        ->and($stored->attempts)->toBe(4)
+        ->and($stored->rate_limited_count)->toBe(1);
+});
+
+it('fails the delivery once the provider has refused it too many times in a row', function (): void {
+    useProvider([SendResult::rateLimited(1, 'Provider answered 429')]);
+    $delivery = pendingDelivery();
+    $delivery->forceFill(['rate_limited_count' => 19])->save();
+
+    $job = runJob($delivery);
+
+    $stored = $delivery->fresh();
+    expect($stored->status)->toBe(DeliveryStatus::Failed)
+        ->and($stored->attempts)->toBe(0)
+        ->and($stored->rate_limited_count)->toBe(20)
+        ->and($stored->last_error)->toContain('20 rate-limit answers')
+        ->and($stored->last_error_code)->toBe(DeliveryErrorCode::RetriesExhausted);
+    $job->assertNotReleased();
+});
+
 it('fails the delivery once the retry policy gives up', function (): void {
     useProvider([SendResult::transient('Provider answered 500')]);
     $delivery = pendingDelivery();
@@ -175,6 +205,21 @@ it('fails the delivery once the retry policy gives up', function (): void {
         ->and($stored->attempts)->toBe(5)
         ->and($stored->last_error)->toContain('5 attempts')
         ->and($stored->last_error_code)->toBe(DeliveryErrorCode::RetriesExhausted);
+    $job->assertNotReleased();
+});
+
+it('fails as outcome unknown when the last attempt may have been accepted by the provider', function (): void {
+    useProvider([SendResult::transient('Provider answered 503', providerMayHaveAccepted: true)]);
+    $delivery = pendingDelivery();
+    $delivery->forceFill(['attempts' => 4])->save();
+
+    $job = runJob($delivery);
+
+    $stored = $delivery->fresh();
+    expect($stored->status)->toBe(DeliveryStatus::Failed)
+        ->and($stored->attempts)->toBe(5)
+        ->and($stored->last_error)->toContain('may have been delivered')
+        ->and($stored->last_error_code)->toBe(DeliveryErrorCode::OutcomeUnknown);
     $job->assertNotReleased();
 });
 
@@ -284,6 +329,30 @@ it('gives the claim back and tries again later when the channel stays saturated'
         ->and($stored->claimed_at)->toBeNull()
         ->and($stored->attempts)->toBe(0);
     $job->assertReleased(delay: 1);
+});
+
+it('skips a delivery whose consent was withdrawn while it waited for a rate-limit slot', function (): void {
+    $provider = useProvider([SendResult::sent('msg-1')]);
+    $delivery = pendingDelivery();
+    $customerId = $delivery->customer_id;
+    // The wait can last several seconds; the customer opts out during it.
+    app()->instance(SendRateLimiter::class, new class($customerId) implements SendRateLimiter
+    {
+        public function __construct(private readonly int $customerId) {}
+
+        public function await(Channel $channel): void
+        {
+            Customer::query()->whereKey($this->customerId)->update(['sms_opt_in' => false]);
+        }
+    });
+
+    runJob($delivery);
+
+    $stored = $delivery->fresh();
+    expect($provider->calls)->toBeEmpty()
+        ->and($stored->status)->toBe(DeliveryStatus::Skipped)
+        ->and($stored->attempts)->toBe(0)
+        ->and($stored->last_error_code)->toBe(DeliveryErrorCode::ConsentWithdrawn);
 });
 
 it('retries an unexpected exception only after the claim has gone stale, then sends', function (): void {

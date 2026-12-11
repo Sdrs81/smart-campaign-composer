@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from '../../api/client'
 import type { Campaign, ContentRules, Preview } from '../../api/types'
 import { SAVE_DEBOUNCE_MS } from '../../composables/useContentEditing'
+import { segment } from '../../segment/__tests__/fixtures'
 import ContentEditor from '../ContentEditor.vue'
 
 const RULES: ContentRules = {
@@ -14,7 +15,7 @@ const RULES: ContentRules = {
     { name: 'city', fallback: 'bölgeniz' },
   ],
   brief: { min_length: 10, max_length: 1000 },
-  segment: { fields: [], operators: [] },
+  segment: segment([], []),
 }
 
 function campaign(overrides: Partial<Campaign> = {}, smsBody = 'Merhaba!'): Campaign {

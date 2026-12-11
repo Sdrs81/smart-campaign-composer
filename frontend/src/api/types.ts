@@ -62,16 +62,51 @@ export interface Paginated<T> {
   meta: { current_page: number; last_page: number; per_page: number; total: number }
 }
 
+export type SegmentFieldType = 'enum' | 'number' | 'date'
+
+// What a condition's value looks like for an operator: none (is_null), one value, a list, a [from, to] pair
+// or a number of days.
+export type SegmentValueShape = 'none' | 'single' | 'list' | 'range' | 'days'
+
+export interface SegmentField {
+  name: string
+  label: string
+  // Maps a stored value to its Turkish name ("female" → "Kadın"); empty for most fields.
+  value_labels?: Record<string, string>
+  type: SegmentFieldType
+  // The bounds of a number field; null for the other types.
+  min: number | null
+  max: number | null
+  // The values an enum field accepts; empty for the other types.
+  values: string[]
+  // The names of the operators this field accepts.
+  operators: string[]
+}
+
+export interface SegmentOperator {
+  name: string
+  // The name as a person picks it in the rule editor, e.g. "arasında".
+  label: string
+  // Holds a `{value}` placeholder, e.g. "son {value} gün içinde".
+  template: string
+  value_shape: SegmentValueShape
+}
+
+export interface SegmentLimits {
+  max_in_values: number
+  min_relative_days: number
+  max_relative_days: number
+}
+
 export interface ContentRules {
   channels: Record<string, unknown>
   limits: Record<string, number>
   variables: { name: string; fallback: string }[]
   brief: { min_length: number; max_length: number }
   segment: {
-    // `value_labels` maps a stored value to its Turkish name ("female" → "Kadın"); empty for most fields.
-    fields: { name: string; label: string; value_labels?: Record<string, string> }[]
-    // `template` holds a `{value}` placeholder, e.g. "son {value} gün içinde".
-    operators: { name: string; template: string }[]
+    fields: SegmentField[]
+    operators: SegmentOperator[]
+    limits: SegmentLimits
   }
 }
 
@@ -99,6 +134,7 @@ export const DELIVERY_ERROR_CODES = [
   'provider_busy',
   'provider_error',
   'retries_exhausted',
+  'outcome_unknown',
   'provider_rejected',
   'content_invalid',
   'internal',

@@ -12,6 +12,7 @@ final readonly class SendResult
         public ?string $reason = null,
         public ?string $providerMessageId = null,
         public ?DeliveryErrorCode $errorCode = null,
+        public bool $providerMayHaveAccepted = false,
     ) {}
 
     public static function sent(string $providerMessageId): self
@@ -27,10 +28,13 @@ final readonly class SendResult
         return new self(SendOutcome::RateLimited, $retryAfterSeconds, $reason, errorCode: DeliveryErrorCode::ProviderBusy);
     }
 
-    /** @param  DeliveryErrorCode  $errorCode  what the dashboard tells the marketer; a server error unless the provider was not reached */
-    public static function transient(string $reason, DeliveryErrorCode $errorCode = DeliveryErrorCode::ProviderError): self
+    /**
+     * @param  DeliveryErrorCode  $errorCode  what the dashboard tells the marketer; a server error unless the provider was not reached
+     * @param  bool  $providerMayHaveAccepted  true when the request got to the provider but no clear answer came back, so the message may have gone out anyway
+     */
+    public static function transient(string $reason, DeliveryErrorCode $errorCode = DeliveryErrorCode::ProviderError, bool $providerMayHaveAccepted = false): self
     {
-        return new self(SendOutcome::Transient, reason: $reason, errorCode: $errorCode);
+        return new self(SendOutcome::Transient, reason: $reason, errorCode: $errorCode, providerMayHaveAccepted: $providerMayHaveAccepted);
     }
 
     public static function permanent(string $reason): self

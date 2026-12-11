@@ -25,13 +25,32 @@ class ContentRulesController extends Controller
             ),
             'segment' => [
                 'fields' => array_values(array_map(
-                    fn (FieldDefinition $field): array => ['name' => $field->name, 'label' => $field->label, 'value_labels' => $field->valueLabels],
+                    fn (FieldDefinition $field): array => [
+                        'name' => $field->name,
+                        'label' => $field->label,
+                        'value_labels' => $field->valueLabels,
+                        'type' => $field->type->value,
+                        'min' => $field->min,
+                        'max' => $field->max,
+                        'values' => $field->allowedValues(),
+                        'operators' => array_map(fn (Operator $operator): string => $operator->value, $field->allowedOperators()),
+                    ],
                     $registry->all(),
                 )),
                 'operators' => array_map(
-                    fn (Operator $operator): array => ['name' => $operator->value, 'template' => $operator->template()],
+                    fn (Operator $operator): array => [
+                        'name' => $operator->value,
+                        'label' => $operator->label(),
+                        'template' => $operator->template(),
+                        'value_shape' => $operator->valueShape()->value,
+                    ],
                     Operator::cases(),
                 ),
+                'limits' => [
+                    'max_in_values' => FieldDefinition::MAX_IN_VALUES,
+                    'min_relative_days' => FieldDefinition::MIN_RELATIVE_DAYS,
+                    'max_relative_days' => FieldDefinition::MAX_RELATIVE_DAYS,
+                ],
             ],
         ]]);
     }

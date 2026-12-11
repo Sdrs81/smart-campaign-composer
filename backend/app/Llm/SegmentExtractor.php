@@ -118,6 +118,7 @@ final class SegmentExtractor
                 ['conditions: no condition could be built from the brief.'],
                 $unsupported,
                 $attempt,
+                nothingExpressible: true,
             );
         }
 

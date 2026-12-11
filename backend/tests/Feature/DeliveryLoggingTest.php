@@ -42,7 +42,7 @@ function sendLogged(Delivery $delivery, SendResult $answer): void
             return $this->answer;
         }
     });
-    app()->instance(RetryPolicy::class, new RetryPolicy(5, 200, 10000, fn (int $min, int $max): int => $max));
+    app()->instance(RetryPolicy::class, new RetryPolicy(5, 20, 200, 10000, fn (int $min, int $max): int => $max));
 
     app()->call([(new SendDeliveryJob($delivery->id))->withFakeQueueInteractions(), 'handle']);
 }

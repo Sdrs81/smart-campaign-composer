@@ -1,5 +1,7 @@
 # Smart Campaign Composer
 
+[![CI](https://github.com/Sdrs81/smart-campaign-composer/actions/workflows/ci.yml/badge.svg)](https://github.com/Sdrs81/smart-campaign-composer/actions/workflows/ci.yml)
+
 A marketer writes a campaign brief in plain language. Claude turns it into a segment rule and SMS/email copy, a human previews, edits and approves it, the messages go through a queue to a mock provider, and a dashboard shows delivery status live.
 
 ## Setup
@@ -21,7 +23,7 @@ Then open <http://localhost:8080>. The API health check is at <http://localhost:
 - Boost (the Laravel MCP server used during development) works with the default `APP_ENV=local`.
 - To work on the UI with hot reload, keep the stack running and start `npm run dev` in `frontend/` (needs Node on the host), then open <http://localhost:5173>. Vite forwards `/api` to the stack on port 8080. Without hot reload, `docker compose up -d --build web` rebuilds the served app.
 
-Try it: open the UI, use the sample brief, check the channel counts, watch the content stream in, edit the SMS (the 161st character is refused), approve, and follow the dashboard until the campaign is `completed`.
+Try it: open the UI, use the sample brief, check the channel counts, change or add a condition of the rule and see the counts update, watch the content stream in, edit the SMS (the 161st character is refused), approve, and follow the dashboard until the campaign is `completed`.
 
 ## Architecture
 
@@ -58,7 +60,7 @@ stateDiagram-v2
 ```
 
 1. **Brief.** `POST /api/campaigns` creates a campaign from the plain-language brief.
-2. **Audience.** Claude returns a segment rule. It is parsed and checked against `FieldRegistry` and becomes a typed value object; column names never come from the model and values are bound, so model output never becomes SQL. Criteria no field can express are reported back as unsupported. Opt-in is applied while counting, and the marketer sees per-channel counts.
+2. **Audience.** Claude returns a segment rule. It is parsed and checked against `FieldRegistry` and becomes a typed value object; column names never come from the model and values are bound, so model output never becomes SQL. Criteria no field can express are reported back as unsupported. Opt-in is applied while counting, and the marketer sees per-channel counts. Before approval the marketer can drop a condition, change a value or add a condition; the edited rule goes through the same parser and the counts are taken again.
 3. **Content.** SMS and email copy streams to the browser over server-sent events. Model output and human edits go through the same validator (SMS ≤ 160, email subject ≤ 80, email body ≤ 2000 visible characters, counted after personalization with the longest values in the audience).
 4. **Approval.** The human approves once. Approving again is harmless (once sending has started it changes nothing), and an empty audience is refused.
 5. **Sending.** The audience is frozen with one `INSERT … SELECT … ON CONFLICT DO NOTHING` (opt-in is checked again), and one job per delivery goes to the `sms` or `email` queue. Right before sending, opt-in is checked a second time. A global limit of 100 per second per channel applies, failures are retried by class with full jitter, and double sends are prevented by a DB unique key, an atomic claim and the provider `Idempotency-Key`.
@@ -74,7 +76,8 @@ stateDiagram-v2
 | POST   | `/api/campaigns`                     | Create a campaign from a brief                                   |
 | GET    | `/api/campaigns/{id}`                | Campaign with its rule, content and status                       |
 | POST   | `/api/campaigns/{id}/audience`       | Extract the segment rule and count the audience                  |
-| GET    | `/api/content/rules`                 | Content limits and personalization variables                     |
+| PUT    | `/api/campaigns/{id}/audience/rule`  | Save an edited segment rule (same parser as the model output)    |
+| GET    | `/api/content/rules`                 | Content limits, variables and the segment fields and operators   |
 | POST   | `/api/campaigns/{id}/content/stream` | Generate content (server-sent events: `delta`, `final`, `error`) |
 | PUT    | `/api/campaigns/{id}/content`        | Save edited content (same validator as the model output)         |
 | GET    | `/api/campaigns/{id}/preview`        | Personalized preview of the messages                             |
@@ -108,6 +111,7 @@ Errors share one body: `{"error":{"code":"...","message":"...","details":{}}}`.
 
 - **`make test`** runs the backend (Pest), mock provider (Pest, Redis db 1) and frontend (Vitest) suites inside Docker. Backend integration tests use the real Postgres and Redis containers, in a separate `campaign_test` database and Redis db, so development data is never touched.
 - **`make lint`** runs Pint, Larastan, ESLint, the type check and Prettier.
+- **CI** (`.github/workflows/ci.yml`) runs `make lint` and `make test` as two parallel jobs on every push and pull request. Smoke and e2e stay local.
 - **`make smoke`** (stack running, Node on the host) sends a large campaign through the mock provider with its fault injection on, then checks the app's database against the provider's counters (no duplicates, nothing lost) and that the sender's own peak (`send_peak_per_second`) stays ≤ 100 per second per channel.
 - **`make e2e`** drives the real stack in Chromium: brief → audience → streamed content → edit → approve → dashboard `completed`. Screenshots land in `frontend/e2e/artifacts/`.
 
@@ -158,11 +162,12 @@ Every answer was valid on the first try. The one miss is `web-books` ("expected 
 - Authentication and multi-user support.
 - Legal SMS text (İYS registration, opt-out wording).
 - Frequency capping across campaigns: one customer can receive several campaigns.
+- An unclear send (a 5xx or a timeout after the connection opened) ends as `failed` with the code `outcome_unknown`; nothing asks the provider whether it was delivered.
+- Opt-in is read again right before each send, but a withdrawal that lands in the few milliseconds between that read and the provider call is not caught.
 - GSM-7 vs UCS-2 segment counting for SMS; the limit counts visible characters.
 - Segment rules are a flat AND list; there is no OR or nested logic.
 - A real SMS/email provider; delivery goes to the bundled mock.
-- Bonus features, none of them built:
+- Bonus features not built (the CI pipeline is, see [Tests](#tests)):
   - Scheduled sending: an approved campaign starts at once.
   - A/B variants: each campaign has one SMS and one email text.
   - Content in the customer's language: `customers.language` is stored, but the content is written in Turkish only.
-  - A CI pipeline: tests, lint, smoke and e2e run locally with `make`.

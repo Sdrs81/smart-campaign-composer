@@ -44,9 +44,40 @@ enum Operator: string
         };
     }
 
+    /** The operator's name as it reads when a person picks it in the rule editor. */
+    public function label(): string
+    {
+        return match ($this) {
+            self::Eq => 'eşittir',
+            self::Neq => 'eşit değildir',
+            self::In => 'şunlardan biri',
+            self::NotIn => 'şunlardan hiçbiri',
+            self::Gt => 'büyüktür',
+            self::Gte => 'büyük veya eşittir',
+            self::Lt => 'küçüktür',
+            self::Lte => 'küçük veya eşittir',
+            self::Between => 'arasında',
+            self::WithinLastDays => 'son günlerde oldu',
+            self::NotWithinLastDays => 'son günlerde olmadı',
+            self::IsNull => 'boş',
+            self::NotNull => 'dolu',
+        };
+    }
+
+    public function valueShape(): ValueShape
+    {
+        return match ($this) {
+            self::Eq, self::Neq, self::Gt, self::Gte, self::Lt, self::Lte => ValueShape::Single,
+            self::In, self::NotIn => ValueShape::List,
+            self::Between => ValueShape::Range,
+            self::WithinLastDays, self::NotWithinLastDays => ValueShape::Days,
+            self::IsNull, self::NotNull => ValueShape::None,
+        };
+    }
+
     /** is_null / not_null take no value. */
     public function takesValue(): bool
     {
-        return $this !== self::IsNull && $this !== self::NotNull;
+        return $this->valueShape() !== ValueShape::None;
     }
 }

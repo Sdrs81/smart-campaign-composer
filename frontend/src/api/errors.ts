@@ -31,6 +31,11 @@ export class ApiError extends Error {
     return Array.isArray(errors) ? errors.filter((item) => typeof item === 'string') : []
   }
 
+  /** True when the model answered that no part of the brief can be a condition (nothing was left to repair). */
+  get nothingExpressible(): boolean {
+    return this.details.nothing_expressible === true
+  }
+
   /** Parts of the brief no field can express, reported alongside a failed extraction. */
   get unsupportedCriteria(): string[] {
     const criteria = this.details.unsupported_criteria

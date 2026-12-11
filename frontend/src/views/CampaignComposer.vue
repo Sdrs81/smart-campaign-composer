@@ -29,6 +29,12 @@ const campaign = computed(() => store.current)
 const canExtract = computed(
   () => isNew.value || (campaign.value !== null && EDITABLE.includes(campaign.value.status)),
 )
+// The model's own answer to a brief that states nothing a field can express: a plain "no" with the parts
+// it could not place, so the technical wording the server sends for it is not shown.
+const nothingExpressible = computed(() => store.composeError?.nothingExpressible === true)
+// While the extraction is refused there is no audience for the brief in the box, so nothing built on an
+// earlier brief (audience, text, approval) is shown next to the error until the extraction is tried again.
+const extractionRefused = computed(() => store.composeError?.code === 'segment_extraction_failed')
 // The text box holds the brief being written. A saved campaign puts its brief there, and the brief stays
 // editable until approval: the rule is read from it again by "Re-run extraction".
 watch(
@@ -114,8 +120,13 @@ onBeforeRouteLeave(() => store.leaveCurrent())
       role="alert"
       class="space-y-2 rounded border border-red-300 bg-red-50 p-4"
     >
-      <p class="font-medium text-red-900">{{ store.composeError.message }}</p>
-      <ul v-if="store.composeError.problems.length > 0" class="list-disc pl-5 text-sm text-red-900">
+      <p class="font-medium text-red-900">
+        {{ nothingExpressible ? t('composer.nothingExpressible') : store.composeError.message }}
+      </p>
+      <ul
+        v-if="!nothingExpressible && store.composeError.problems.length > 0"
+        class="list-disc pl-5 text-sm text-red-900"
+      >
         <li v-for="problem in store.composeError.problems" :key="problem">{{ problem }}</li>
       </ul>
       <ul
@@ -132,6 +143,9 @@ onBeforeRouteLeave(() => store.leaveCurrent())
       >
         {{ t('composer.unreachable') }}
       </p>
+      <p v-if="extractionRefused" class="text-sm text-red-900">
+        {{ t('composer.tryAgain') }}
+      </p>
     </div>
 
     <p v-if="campaign && !canExtract" class="text-sm text-slate-600">
@@ -144,41 +158,48 @@ onBeforeRouteLeave(() => store.leaveCurrent())
       </RouterLink>
     </p>
 
-    <AudienceCard
-      v-if="campaign?.segment_rule && store.rules"
-      :campaign="campaign"
-      :segment="store.rules.segment"
-    />
+    <template v-if="!extractionRefused">
+      <AudienceCard
+        v-if="campaign?.segment_rule && store.rules"
+        :campaign="campaign"
+        :segment="store.rules.segment"
+        :editable="canExtract && !isNew"
+        :busy="store.savingRule || store.composing"
+        :error="store.ruleError"
+        :save="store.saveRule"
+        @dismiss-error="store.clearRuleError()"
+      />
 
-    <!-- Not on the "new" page: it is replaced by the campaign page right after the extraction, which
+      <!-- Not on the "new" page: it is replaced by the campaign page right after the extraction, which
          would cancel a stream started here. -->
-    <ContentStream
-      v-if="
-        campaign &&
-        !isNew &&
-        (campaign.status === 'audience_ready' || campaign.status === 'content_ready')
-      "
-      :key="campaign.id"
-      :campaign="campaign"
-      :autostart="store.autoGenerateFor === campaign.id"
-      @started="store.clearAutoGenerate()"
-      @completed="onContentGenerated"
-    />
+      <ContentStream
+        v-if="
+          campaign &&
+          !isNew &&
+          (campaign.status === 'audience_ready' || campaign.status === 'content_ready')
+        "
+        :key="campaign.id"
+        :campaign="campaign"
+        :autostart="store.autoGenerateFor === campaign.id"
+        @started="store.clearAutoGenerate()"
+        @completed="onContentGenerated"
+      />
 
-    <ContentEditor
-      v-if="campaign?.messages?.length && store.rules"
-      :key="`${campaign.id}-${contentVersion}`"
-      :campaign="campaign"
-      :rules="store.rules"
-      @saved="store.current = $event"
-      @can-approve="canApprove = $event"
-    />
+      <ContentEditor
+        v-if="campaign?.messages?.length && store.rules"
+        :key="`${campaign.id}-${contentVersion}`"
+        :campaign="campaign"
+        :rules="store.rules"
+        @saved="store.current = $event"
+        @can-approve="canApprove = $event"
+      />
 
-    <ApproveDialog
-      v-if="campaign?.status === 'content_ready'"
-      :campaign="campaign"
-      :can-approve="canApprove"
-      @approved="goToDashboard"
-    />
+      <ApproveDialog
+        v-if="campaign?.status === 'content_ready'"
+        :campaign="campaign"
+        :can-approve="canApprove"
+        @approved="goToDashboard"
+      />
+    </template>
   </section>
 </template>

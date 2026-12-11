@@ -14,13 +14,15 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * One message to one customer on one channel. `attempts` counts finished provider attempts:
- * it grows on sent, retry and failed, never on skipped.
+ * it grows on sent, retry and failed, never on skipped. A 429 refusal is not an attempt and is
+ * counted in `rate_limited_count` instead.
  *
  * @property int $campaign_id
  * @property int $customer_id
  * @property Channel $channel
  * @property DeliveryStatus $status
  * @property int $attempts
+ * @property int $rate_limited_count
  * @property CarbonInterface|null $next_attempt_at
  * @property CarbonInterface|null $claimed_at
  * @property string|null $last_error
@@ -36,7 +38,7 @@ class Delivery extends Model
     protected $fillable = ['campaign_id', 'customer_id', 'channel', 'idempotency_key'];
 
     /** @var array<string, mixed> */
-    protected $attributes = ['status' => 'pending', 'attempts' => 0];
+    protected $attributes = ['status' => 'pending', 'attempts' => 0, 'rate_limited_count' => 0];
 
     /**
      * @return array<string, string>
@@ -47,6 +49,7 @@ class Delivery extends Model
             'channel' => Channel::class,
             'status' => DeliveryStatus::class,
             'attempts' => 'integer',
+            'rate_limited_count' => 'integer',
             'last_error_code' => DeliveryErrorCode::class,
             'next_attempt_at' => 'datetime',
             'claimed_at' => 'datetime',
@@ -86,14 +89,34 @@ class Delivery extends Model
         $this->attempts++;
     }
 
+    /** Like markFailed(), for a delivery the provider kept refusing with 429: the last refusal is counted, no attempt is. */
+    public function markFailedByRateLimit(DeliveryErrorCode $code, string $error): void
+    {
+        $this->transitionTo(DeliveryStatus::Failed);
+        $this->recordError($code, $error);
+        $this->rate_limited_count++;
+    }
+
     /** Releases the claim so the delivery is picked up again at $retryAt. */
     public function scheduleRetry(CarbonInterface $retryAt, DeliveryErrorCode $code, string $error): void
+    {
+        $this->returnToPending($retryAt, $code, $error);
+        $this->attempts++;
+    }
+
+    /** Like scheduleRetry(), for a 429: the provider refused the message, so no attempt is used up. */
+    public function deferAfterRateLimit(CarbonInterface $retryAt, DeliveryErrorCode $code, string $error): void
+    {
+        $this->returnToPending($retryAt, $code, $error);
+        $this->rate_limited_count++;
+    }
+
+    private function returnToPending(CarbonInterface $retryAt, DeliveryErrorCode $code, string $error): void
     {
         $this->transitionTo(DeliveryStatus::Pending);
         $this->next_attempt_at = $retryAt;
         $this->claimed_at = null;
         $this->recordError($code, $error);
-        $this->attempts++;
     }
 
     /** No provider call happened (for example consent was withdrawn); the reason goes to last_error. */
