@@ -23,7 +23,7 @@ Then open <http://localhost:8080>. The API health check is at <http://localhost:
 - Boost (the Laravel MCP server used during development) works with the default `APP_ENV=local`.
 - To work on the UI with hot reload, keep the stack running and start `npm run dev` in `frontend/` (needs Node on the host), then open <http://localhost:5173>. Vite forwards `/api` to the stack on port 8080. Without hot reload, `docker compose up -d --build web` rebuilds the served app.
 
-Try it: open the UI, use the sample brief, check the channel counts, watch the content stream in, edit the SMS (the 161st character is refused), approve, and follow the dashboard until the campaign is `completed`.
+Try it: open the UI, use the sample brief, check the channel counts, change or add a condition of the rule and see the counts update, watch the content stream in, edit the SMS (the 161st character is refused), approve, and follow the dashboard until the campaign is `completed`.
 
 ## Architecture
 
@@ -167,7 +167,7 @@ Every answer was valid on the first try. The one miss is `web-books` ("expected 
 - GSM-7 vs UCS-2 segment counting for SMS; the limit counts visible characters.
 - Segment rules are a flat AND list; there is no OR or nested logic.
 - A real SMS/email provider; delivery goes to the bundled mock.
-- Bonus features, none of them built:
+- Bonus features not built (the CI pipeline is, see [Tests](#tests)):
   - Scheduled sending: an approved campaign starts at once.
   - A/B variants: each campaign has one SMS and one email text.
   - Content in the customer's language: `customers.language` is stored, but the content is written in Turkish only.
